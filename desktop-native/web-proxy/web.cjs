@@ -6,7 +6,7 @@ const {cachedImage,linkedImage} = require('./chat-images.cjs')
 const {serveOutput} = require('./output-files.cjs')
 const outputLinks = require('./output-links.cjs')
 const {fillDefaultCodexModels,codexSessionModel} = require('./codex-models.cjs')
-const {pickerPage} = require('./workspace-picker.cjs')
+const {pickerPage,assetHash} = require('./workspace-picker.cjs')
 const {quotaMode,quotaService} = require('./quota-refresh.cjs')
 const getQuota = quotaService()
 const build = require('./web-build.cjs').webBuild(__dirname+'/dist/web')
@@ -117,6 +117,7 @@ const server = http.createServer((req,res) => {
   }
   const home = req.method==='GET' && req.url.split('?')[0]==='/'
   const html = {'Content-Type':'text/html; charset=utf-8'}
+  if (home && build) res.setHeader('X-Alma-Web-Build',assetHash(build.html) || 'unknown')
   if(!valid(req)) return home ? send(res,200,login,{...html,'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}) : send(res,401,'请刷新页面并登录')
   if (build) {
     if (home) return send(res,200,build.html.replace('<head>',()=>'<head><script>'+shim+'</script>'),html)

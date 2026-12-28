@@ -86,3 +86,27 @@ test('upstream changes flag only the associated Web hooks for review',()=>{
   const data = {observed:new Date().toISOString(),releases:[{version:'0.4.3101',review:missingHooks(fake)}]}
   assert.match(summary(data),/folder=review.*review=images,folders/)
 })
+
+test('local builds verify the deployed release and never need an upstream picker patch',t=>{
+  const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto')
+  const {inspect}=require('../compat.cjs')
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'alma-local-release-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const hash='123456789abc', name='alma.'+hash+'.wasm'
+  fs.mkdirSync(dir+'/dist/web',{recursive:true})
+  const record={revision:'a'.repeat(40),sha256:{}}
+  for (const [file,data] of [['index.html','<head>const wasm = "'+name+'"</head>'],[name+'.gz','test']]) {
+    fs.writeFileSync(dir+'/dist/web/'+file,data)
+    record.sha256['dist/web/'+file]=crypto.createHash('sha256').update(data).digest('hex')
+  }
+  fs.writeFileSync(dir+'/.web-release.json',JSON.stringify(record))
+  const local=inspect('0.0.1',dir)
+  assert.equal(local.picker,'ok')
+  assert.equal(local.local,record.revision)
+  assert.equal(local.hash,hash)
+  assert.equal(local.plan,undefined)
+  fs.writeFileSync(dir+'/dist/web/'+name+'.gz','changed')
+  assert.equal(inspect('0.0.1',dir).picker,'review')
+  fs.rmSync(dir+'/dist',{recursive:true})
+  assert.equal(inspect('0.0.1',dir).picker,'review')
+})
