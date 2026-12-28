@@ -46,7 +46,11 @@ function referenced(items,file) {
 
 // Alma can request a preview and the full image at the same time.
 const reading = new Map()
-function readPage(pane,before) {
+async function readPage(pane,before) {
+  return (await readTranscript(pane,before))?.page?.items
+}
+
+function readTranscript(pane,before) {
   const id = pane + '/' + (before || '')
   if (!reading.has(id)) reading.set(id,loadPage(pane,before).finally(()=>reading.delete(id)))
   return reading.get(id)
@@ -69,7 +73,7 @@ async function loadPage(pane,before) {
     if (bytes > 12 * 1024 * 1024) return
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString()).page?.items
+  return JSON.parse(Buffer.concat(chunks).toString())
 }
 
 function pictureType(data,ext) {
@@ -101,4 +105,4 @@ async function linkedImage(file,pane,before,output='/mnt/data',page=readPage) {
   }
 }
 
-module.exports = {cachedImage,linkedImage,readPage,pictureType}
+module.exports = {cachedImage,linkedImage,readPage,readTranscript,pictureType}

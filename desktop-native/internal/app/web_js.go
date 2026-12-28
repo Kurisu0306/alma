@@ -74,3 +74,13 @@ func webPreviewHTML(path string) (opened bool) {
 	o := js.Global().Get("almaWebOutputs")
 	return o.Truthy() && o.Get("openHTML").Type() == js.TypeFunction && o.Call("openHTML", path).Truthy()
 }
+
+// Web builds can resolve earlier output pages without extending the visible chat.
+func webOutputHistory(pane string, known int) (result string) {
+	defer func() { _ = recover() }()
+	o := js.Global().Get("almaWebOutputs")
+	if o.Truthy() && o.Get("history").Type() == js.TypeFunction {
+		return o.Call("history", pane, known).String()
+	}
+	return ""
+}

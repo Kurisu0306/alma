@@ -129,3 +129,20 @@ func TestOutPanelPicker(t *testing.T) {
 		})
 	}
 }
+
+func TestWebOutputHistory(t *testing.T) {
+	visible := []outFile{{path: "outputs/shot.png", add: 3, at: time.UnixMilli(5)}}
+	var index webOutputSnapshot
+	index.Rows = append(index.Rows,
+		webOutputRow{"/work/outputs/shot.png", 1},
+		webOutputRow{"/mnt/data/history.md", 20},
+		webOutputRow{"/mnt/data/history.md", 12},
+		webOutputRow{"relative.png", 8})
+	got := mergeWebOutputs(visible, index, "/work")
+	if len(got) != 2 || got[0].abs != "/mnt/data/history.md" || got[1].abs != "/work/outputs/shot.png" || got[1].add != 3 {
+		t.Fatalf("bad history merge: %+v", got)
+	}
+	if visible[0].abs != "" || len(mergeWebOutputs(nil, index, "/work")) != 2 {
+		t.Fatal("history mutated the loaded transcript or required a visible file")
+	}
+}

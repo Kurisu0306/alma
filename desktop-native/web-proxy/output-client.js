@@ -66,23 +66,7 @@ function outputClient(links) {
     wrap('close',(_,fd,cb)=>{descriptors.delete(fd);cb(null)})
     installed=true
   }
-  // Recognize only links issued by this Web deployment. Rebuild requests
-  // from validated fields and check the original pane's own transcript.
-  function shared(raw) {
-    if (!/^https?:\/\//i.test(raw)) return
-    try {
-      const u=new URL(raw), q=u.searchParams
-      if (u.origin!==base.origin || u.pathname!==base.pathname || u.hash ||
-          u.username || u.password || !local(q)) return
-      for (const key of q.keys()) {
-        if (!['pane','path','before','preview'].includes(key) || q.getAll(key).length!==1) return
-      }
-      if (q.has('before') && !/^\d{1,16}$/.test(q.get('before')) ||
-          q.has('preview') && q.get('preview')!=='1') return
-      const file=q.get('path'), entry=links.resolve(encodeURI(file),true)
-      if (entry && entry.file===file) return {...entry,source:q.get('pane'),cursor:q.get('before')}
-    } catch { /* A malformed URL stays an ordinary link. */ }
-  }
+  const shared=raw=>links.shared(raw,base)
   function lookup(raw) { return links.resolve(raw) || shared(raw) }
   async function confirm(s,session,pane,before,refs,linked) {
     try {
@@ -194,7 +178,7 @@ function outputClient(links) {
     try {
       const data=await response.clone().json()
       if (s.session && data.session_id && s.session!==data.session_id) {
-        s.pending.clear();s.files.clear()
+        s.pending.clear();s.files.clear();s.history=null
       }
       if (data.session_id) s.session=data.session_id
       const items=data.page?.items,before=data.page?.end || q.get('before')
@@ -274,6 +258,52 @@ function outputClient(links) {
       return open(url,...args)
     }
   }
+  // The native Outputs tab asks on demand. Only metadata crosses the bridge,
+  // and a recycled pane must never receive its previous session's history.
+  let revision=0
+  async function loadHistory(s,request) {
+    const session=s.session, rows=new Map()
+    let cursor=0
+    do {
+      const u=new URL(base)
+      u.searchParams.set('pane',s.pane)
+      u.searchParams.set('history','1')
+      u.searchParams.set('session',session)
+      if (cursor) u.searchParams.set('before',cursor)
+      const res=await read(u.href,{redirect:'error',signal:AbortSignal.timeout(15000)})
+      if (!res.ok) throw Error('History unavailable')
+      const page=await res.json()
+      if (s.history!==request || s.session!==session) return
+      if (page.session!==session || !Array.isArray(page.rows)) throw Error('Session changed')
+      for (const row of page.rows) {
+        const entry=links.resolve(encodeURI(row.file),true)
+        if (!entry || entry.file!==row.file || rows.has(row.file)) continue
+        if (!/^hc:t[0-9a-z]+$/.test(row.source) || !/^\d{1,16}$/.test(row.before)) continue
+        rows.set(row.file,{...urls(row.source,entry,row.before),size:row.size,
+          mtime:row.mtime,widget:!!row.widget,linked:!!row.linked})
+        if (rows.size>=350) break
+      }
+      if (cursor && page.next>=cursor) throw Error('History cursor stalled')
+      cursor=page.next
+    } while (Number.isSafeInteger(cursor) && cursor>0 && rows.size<350)
+    install(window.fs)
+    for (const [file,entry] of rows) {
+      if (!s.files.has(file)) s.files.set(file,entry)
+    }
+    request.revision=++revision
+    request.json=JSON.stringify({revision,rows:[...rows.values()].map(({file,mtime})=>({file,mtime}))})
+  }
+  function history(pane,known) {
+    const s=panes.get(pane)
+    if (!read || !s?.session || active!==s) return ''
+    if (!s.history || (s.history.retry && Date.now()>=s.history.retry)) {
+      const request=s.history={}
+      loadHistory(s,request).catch(()=>{request.retry=Date.now()+15000})
+    }
+    if (s.history.retry) return ''
+    if (!s.history.revision) return 'loading'
+    return s.history.revision===known?'same':s.history.json
+  }
   function openHTML(path) {
     const row=active?.files.get(path)
     if (!row?.html || !window.open) return false
@@ -283,5 +313,5 @@ function outputClient(links) {
     tab.location.replace(row.preview)
     return true
   }
-  return {chat,socket,fileURL,tree,openHTML,needsFocus:pane=>active?.pane!==pane}
+  return {chat,socket,fileURL,tree,openHTML,history,needsFocus:pane=>active?.pane!==pane}
 }

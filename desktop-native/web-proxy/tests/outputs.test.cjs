@@ -213,3 +213,61 @@ test('an HTML double click uses the exact verified path and releases the opener'
   await c.chat(Response.json({page:{items:[]}}),new URLSearchParams({pane:'hc:t9',limit:60}))
   assert.equal(c.openHTML(html),false)
 })
+
+const {history:outputHistory}=require('../output-files.cjs')
+const webBase=new URL('https://example.test/ide/23002/')
+function query(extra={}) {
+  return new URLSearchParams({pane:'hc:t7',session:'first',...extra})
+}
+const transcript=(start,end,items)=>({session_id:'first',page:{start,end,items}})
+const checked=async()=>({size:15,mtime:17,handle:{async close(){}}})
+
+test('history finds older files behind an empty chat viewport and retains their source page',async()=>{
+  const pages=[transcript(25,51,[{...reply,kind:'user'}]),transcript(10,25,[reply,linked(output)]),
+    transcript(0,10,[reply,linked(output),linked(output.replace('example.test','another.test'))])]
+  const order=[]
+  const read=async(pane,before)=>{
+    order.push([pane,before])
+    if (pane==='hc:t43') return transcript(0,123,[receipt,reply])
+    return pages.shift()
+  }
+  const data=await outputHistory(query(),webBase,read,checked)
+  assert.deepEqual(order,[['hc:t7',null],['hc:t7',25],['hc:t7',10],['hc:t43','123']])
+  assert.equal(data.next,0)
+  assert.deepEqual(data.rows.map(x=>[x.file,x.source,x.before,x.linked]),
+    [[report,'hc:t7',25,false],[photo,'hc:t43','123',true]])
+})
+test('history refuses session recycling, stalled cursors and remote panes',async()=>{
+  for (const extra of [{session:'other'},{machine:'remote'},{before:'no'},{before:'9'}]) {
+    const result=await outputHistory(query(extra),webBase,async()=>transcript(9,10,[reply]),checked)
+    assert.equal(result,undefined)
+  }
+  const data=await outputHistory(query(),webBase,async()=>transcript(0,80,[reply]),async()=>undefined)
+  assert.deepEqual(data.rows,[])
+})
+test('the native list loads on demand, handles continuation, and resets on a new session',async()=>{
+  const calls=[]
+  const c=client({fs:{constants:{O_WRONLY:-1}},fetch:async u=>{
+    const q=new URL(u).searchParams
+    calls.push(q.get('before'))
+    const rows=q.has('before')?[{file:report,before:23,source:'hc:t7',mtime:414,size:25}]:[]
+    return Response.json({session:q.get('session'),rows,next:q.has('before')?0:23})
+  }})
+  const show=async id=>c.chat(Response.json({...transcript(98,125,[{kind:'assistant',text:'done'}]),session_id:id}),
+    new URLSearchParams({pane:'hc:t7',limit:60}))
+  const result=await show('first')
+  assert.equal((await result.json()).page.items[0].text,'done')
+  assert.equal(calls.length,0)
+  assert.equal(c.history('hc:t7',0),'loading')
+  assert.equal(c.history('hc:t7',0),'loading')
+  await new Promise(resolve=>setImmediate(resolve))
+  const index=JSON.parse(c.history('hc:t7',0))
+  assert.deepEqual(index.rows,[{file:report,mtime:414}])
+  assert.equal(c.history('hc:t7',index.revision),'same')
+  assert.deepEqual(calls,[null,'23'])
+  assert.equal(new URL(c.fileURL(new URLSearchParams({path:report}),true)).searchParams.get('before'),'23')
+  assert.equal(c.history('hc:t8',0),'')
+  await show('second')
+  assert.equal(c.fileURL(new URLSearchParams({path:report}),true),undefined)
+  assert.equal(c.history('hc:t7',index.revision),'loading')
+})

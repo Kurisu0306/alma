@@ -144,7 +144,7 @@ const server = http.createServer((req,res) => {
   }
   prepare(req)
   if (req.method==='GET' && req.url.startsWith('/api/alma-web/output?')) {
-    serveOutput(req,res,send).catch(()=>res.destroy())
+    serveOutput(req,res,send,base).catch(()=>res.destroy())
     return
   }
   if (req.method === 'GET' && req.url.startsWith('/api/herdr/file?')) {

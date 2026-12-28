@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises')
 const {O_RDONLY,O_NOFOLLOW,O_NONBLOCK}=require('node:fs').constants
 const path = require('node:path')
-const {readPage,pictureType}=require('./chat-images.cjs')
+const {readPage,readTranscript,pictureType}=require('./chat-images.cjs')
 const links=require('./output-links.cjs')()
 
 async function workspace(pane) {
@@ -92,8 +92,65 @@ async function widgetPreview(res,item,send) {
        'Content-Security-Policy':"default-src 'none'; frame-src 'self' about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
   } finally {await item.handle.close()}
 }
-async function serveOutput(req,res,send) {
+// Page backwards independently of the chat viewport. Preserve the source
+// cursor for every file so opening it repeats the same authorization checks.
+async function history(q,base,read=readTranscript,inspect=checked) {
+  const pane=q.get('pane'), session=q.get('session')
+  if (!local(q) || !session || session.length>256) return
+  const endpoint=new URL('./api/alma-web/output',base)
+  const folders=new Map(), rows=[], seen=new Set(), linked=new Map()
+  let before=Number(q.get('before') || 0)
+  const folder=id=>{
+    if (!folders.has(id)) folders.set(id,workspace(id))
+    return folders.get(id)
+  }
+  async function add(entry,source,cursor,shared) {
+    if (seen.has(entry.file) || rows.length>=350) return
+    const item=await inspect(entry,source,false,folder,fs.open).catch(()=>null)
+    if (!item) return
+    await item.handle.close()
+    seen.add(entry.file)
+    rows.push({file:entry.file,source,before:cursor,linked:shared,
+      size:item.size,mtime:item.mtime,widget:!!entry.widget})
+  }
+  for (let i=0;i<6;i++) {
+    const data=await read(pane,before||null)
+    if (data?.session_id!==session || !Array.isArray(data.page?.items)) return
+    const {start,end,items}=data.page
+    if (!Number.isSafeInteger(start) || start<0 || !Number.isSafeInteger(end) ||
+        start>end || (before && (start>=before || end>before))) return
+    for (const entry of [...links.references(items).values()].reverse().slice(0,350)) {
+      await add(entry,pane,end,false)
+    }
+    for (const item of items) {
+      if (item?.kind!=='assistant') continue
+      links.replace(item.text,(entry,label,image,original)=>{
+        const key=entry.source+'@'+(entry.cursor||'')
+        if (!linked.has(key) && linked.size<8) linked.set(key,{...entry,files:new Set()})
+        linked.get(key)?.files.add(entry.file)
+        return original
+      },raw=>links.shared(raw,endpoint))
+    }
+    before=start
+    if (!before || rows.length>=350) break
+  }
+  for (const {source,cursor,files} of linked.values()) {
+    const data=await read(source,cursor).catch(()=>null)
+    if (!Array.isArray(data?.page?.items)) continue
+    const refs=links.references(data.page.items)
+    for (const file of files) {
+      if (refs.has(file)) await add(refs.get(file),source,cursor||data.page.end,true)
+    }
+  }
+  return {session,rows,next:before}
+}
+async function serveOutput(req,res,send,base) {
   const q=new URL(req.url,'http://localhost').searchParams
+  if (q.get('history')==='1') {
+    const page=await history(q,base).catch(()=>null)
+    if (!page) return send(res,409,'Output history unavailable')
+    return send(res,200,JSON.stringify(page),{'Content-Type':'application/json','Cache-Control':'private, no-store'})
+  }
   if (q.get('index')==='1') {
     const rows=await metadata(q).catch(()=>[])
     return send(res,200,JSON.stringify(rows),{'Content-Type':'application/json','Cache-Control':'private, no-store'})
@@ -108,4 +165,4 @@ async function serveOutput(req,res,send) {
   res.once('close',()=>stream.destroy())
   stream.on('error',()=>res.destroy()).pipe(res)
 }
-module.exports={openFile,serveOutput,contains}
+module.exports={openFile,serveOutput,contains,history}

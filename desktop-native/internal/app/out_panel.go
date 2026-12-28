@@ -238,14 +238,15 @@ type outCache struct {
 
 // outPanelSt is one panel's own state.
 type outPanelSt struct {
-	task     string // the subagent whose outputs are shown; "" is the conversation's own
-	taskPane string // split pane owning task when opened from another split pane; "" is the routed pane
-	pick     bool   // the picker's menu is open
-	pickP    presence
-	sub      outSubMemo
-	sel      string // the picked file's path; "" is the newest
-	focus    string // the row the arrows moved to, focused on its next frame
-	scroll   ui.ScrollState
+	webHistory webOutputSnapshot
+	task       string // the subagent whose outputs are shown; "" is the conversation's own
+	taskPane   string // split pane owning task when opened from another split pane; "" is the routed pane
+	pick       bool   // the picker's menu is open
+	pickP      presence
+	sub        outSubMemo
+	sel        string // the picked file's path; "" is the newest
+	focus      string // the row the arrows moved to, focused on its next frame
+	scroll     ui.ScrollState
 
 	// The file open in full (out_view.go); "" is the list.
 	view       string
@@ -1353,6 +1354,43 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	})
 }
 
+// webOutputSnapshot belongs to one pane and session. The gateway verifies
+// each file against its source page before making it readable by WebAssembly.
+type webOutputSnapshot struct {
+	Revision int
+	Rows     []webOutputRow
+}
+
+type webOutputRow struct {
+	File  string
+	Mtime float64
+}
+
+func mergeWebOutputs(files []outFile, index webOutputSnapshot, cwd string) []outFile {
+	if len(index.Rows) == 0 {
+		return files
+	}
+	// Keep the transcript cache immutable and preserve tool counts.
+	merged := append([]outFile(nil), files...)
+	seen := make(map[string]int, len(files))
+	for i, f := range files {
+		seen[hdcResolvePath(f.path, cwd, "")] = i
+	}
+	for _, row := range index.Rows {
+		if !filepath.IsAbs(row.File) || !outIsDeliverable(row.File) {
+			continue
+		}
+		if i, ok := seen[row.File]; ok {
+			merged[i].abs = row.File
+			continue
+		}
+		seen[row.File] = len(merged)
+		merged = append(merged, outFile{path: row.File, abs: row.File, rel: hdcRelPath(row.File, cwd), at: time.UnixMilli(int64(row.Mtime))})
+	}
+	sort.SliceStable(merged, func(i, j int) bool { return merged[i].at.After(merged[j].at) })
+	return merged
+}
+
 // artHdOutputsTab is the Outputs tab of a herdr chat's dock: the chat's
 // files and subagents; a file goes into the chat's composer.
 func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
@@ -1397,6 +1435,28 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		files, tasks = a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes))
 		if outPicked(&s.outputs, tasks) == nil {
 			hdcOutSubStop(ps)
+		}
+	}
+	if webBuild && sel != nil && !sel.Remote && ps != nil && outPicked(&s.outputs, tasks) == nil {
+		index := &s.outputs.webHistory
+		switch raw := webOutputHistory(sel.Pane.ID, index.Revision); raw {
+		case "loading":
+			c.Invalidate()
+			if len(files) == 0 {
+				ui.Box(c.Key("output-history")).Grow(1).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Children(func() { outViewSpin(c, p) })
+				return
+			}
+		case "":
+			*index = webOutputSnapshot{}
+		default:
+			if raw != "same" {
+				var next webOutputSnapshot
+				if json.Unmarshal([]byte(raw), &next) != nil {
+					next = webOutputSnapshot{}
+				}
+				*index = next
+			}
+			files = mergeWebOutputs(files, *index, sel.Pane.Cwd)
 		}
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {

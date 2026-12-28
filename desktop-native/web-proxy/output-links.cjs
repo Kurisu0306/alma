@@ -78,6 +78,23 @@ function outputLinks() {
     }
     return files
   }
-  return {replace,resolve,sent,written,references}
+  // Recognize only links issued by this Web deployment. Rebuild requests
+  // from validated fields and check the original pane's own transcript.
+  function shared(raw,base) {
+    if (!/^https?:\/\//i.test(raw)) return
+    try {
+      const u=new URL(raw), q=u.searchParams
+      if (u.origin!==base.origin || u.pathname!==base.pathname || u.hash ||
+          u.username || u.password || !/^hc:t[0-9a-z]+$/.test(q.get('pane'))) return
+      for (const key of q.keys()) {
+        if (!['pane','path','before','preview'].includes(key) || q.getAll(key).length!==1) return
+      }
+      if (q.has('before') && !/^\d{1,16}$/.test(q.get('before')) ||
+          q.has('preview') && q.get('preview')!=='1') return
+      const file=q.get('path'), entry=resolve(encodeURI(file),true)
+      if (entry && entry.file===file) return {...entry,source:q.get('pane'),cursor:q.get('before')}
+    } catch { /* A malformed URL stays an ordinary link. */ }
+  }
+  return {replace,resolve,sent,written,references,shared}
 }
 module.exports = outputLinks

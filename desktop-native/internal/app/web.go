@@ -26,3 +26,5 @@ func webPrefRead(name string) ([]byte, bool) { return nil, false }
 func webPrefWrite(name string, b []byte) bool { return false }
 
 func webPreviewHTML(string) bool { return false }
+
+func webOutputHistory(string, int) string { return "" }
