@@ -114,7 +114,9 @@ type hdcPaneSt struct {
 
 	// A freshly launched chat starts in Chat even if another pane was on
 	// Terminal. Its first snapshot can still describe the shell it replaced.
-	chatFirst     bool
+	chatFirst        bool
+	chatFirstSession string
+
 	launchUntil   time.Time
 	mode          string // "" (the default for the pane), "chat" or "screen"
 	menuOpen      bool
@@ -297,6 +299,15 @@ func (s *hdcState) paneForKey(key string) *hdcPaneSt {
 
 func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {
 	ps := s.paneForKey(sel.HostID + ":" + sel.Pane.ID)
+	// Shell snapshots have no session. Bind Chat-first to the first
+	// confirmed session and retire it if this address is reused.
+	if id := sel.Pane.SessionID; ps.chatFirst && id != "" {
+		if ps.chatFirstSession != "" && id != ps.chatFirstSession {
+			ps.chatFirst = false
+			ps.launchUntil = time.Time{}
+		}
+		ps.chatFirstSession = id
+	}
 	ps.sel = sel
 	return ps
 }
@@ -306,7 +317,7 @@ func (a *App) hdcNewChat(host, id string) {
 		return
 	}
 	ps := a.hdcSt().paneForKey(host + ":" + id)
-	ps.mode, ps.shown = "", ""
+	ps.mode, ps.shown, ps.chatFirstSession = "", "", ""
 	ps.chatFirst, ps.launchUntil = true, time.Now().Add(hdsFreshFor)
 }
 

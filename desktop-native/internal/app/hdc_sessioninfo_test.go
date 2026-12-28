@@ -473,3 +473,15 @@ func TestHdsLaunchAgyFastAndCache(t *testing.T) {
 		t.Fatalf("second chat not seeded from launchCache: loaded=%v opts=%+v", l2.loaded, l2.opts)
 	}
 }
+
+func TestChatFirstSessionReuse(t *testing.T) {
+	s := hdcState{panes: make(map[string]*hdcPaneSt)}
+	sel := &hdcSel{HostID: "local", Pane: herdr.ChatPane{ID: "hc:t1"}}
+	s.pane(sel).chatFirst = true
+	for _, id := range []string{"", "first", "", "first", "second"} {
+		sel.Pane.SessionID = id
+		if s.pane(sel).chatFirst != (id != "second") {
+			t.Fatalf("unexpected launch preference at session %q", id)
+		}
+	}
+}
