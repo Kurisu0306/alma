@@ -299,3 +299,43 @@ test('a preview still loading when a pane switches sessions cannot open in the n
   finish(new Response('demo'))
   assert.equal(await opened,'ENOENT')
 })
+
+test('only a cold local Codex page with missing model information asks the gateway',async()=>{
+  const session='12345678-1234-1234-1234-123456789abc'
+  let calls=0
+  const c=client({fetch:async url=>{
+    calls++
+    assert.equal(String(url),'https://example.test/ide/23002/api/alma-web/codex-model?pane=hc%3At7&session='+session)
+    return Response.json({model:'example',effort:'xhigh'})
+  }})
+  const feed=async(params={},settings={},file='/sessions/rollout-date-'+session+'.jsonl')=>{
+    const resp=await c.chat(Response.json({session_id:session,file,settings:{model:null,effort:null,contextTokens:169530,...settings},page:{end:3000000,items:[]}}),
+      new URLSearchParams({pane:'hc:t7',limit:'60',...params}))
+    return (await resp.json()).settings
+  }
+  assert.deepEqual(await feed(),{model:'example',effort:'xhigh',contextTokens:169530})
+  for(const q of [{machine:'other'},{computer:'other'},{limit:1},{before:45},{since:1}])
+    assert.equal((await feed(q)).model,null)
+  assert.equal((await feed({}, {}, '/session/other.jsonl')).model,null)
+  assert.equal((await feed({},{model:'new'})).model,'new')
+  assert.equal(calls,1)
+})
+
+test('a delayed Codex lookup cannot populate a replacement session or block its outputs',async()=>{
+  const started=Promise.withResolvers(), lookup=Promise.withResolvers()
+  const c=client({fetch:url=>{
+    if (!String(url).includes('/codex-model?')) return Promise.resolve(Response.json([]))
+    started.resolve()
+    return lookup.promise
+  }})
+  const query=new URLSearchParams({pane:'hc:t7',limit:'60'})
+  const load=(id,model)=>c.chat(Response.json({session_id:id,file:'/sessions/rollout-date-'+id+'.jsonl',
+    page:{end:3000000,items:[reply]},settings:{model,effort:null}}),query)
+  const previous=load('old',null)
+  await started.promise
+  const current=await (await load('new','new-model')).json()
+  assert.equal(current.settings.model,'new-model')
+  assert.match(current.page.items[0].text,/预览/)
+  lookup.resolve(Response.json({model:'old-model',effort:'high'}))
+  assert.equal((await (await previous).json()).settings.model,null)
+})

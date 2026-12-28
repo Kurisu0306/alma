@@ -5,7 +5,7 @@ const {ttlSeconds, openSessions} = require('./sessions.cjs')
 const {cachedImage,linkedImage} = require('./chat-images.cjs')
 const {serveOutput} = require('./output-files.cjs')
 const outputLinks = require('./output-links.cjs')
-const {codexModels} = require('./codex-models.cjs')
+const {codexModels,codexSessionModel} = require('./codex-models.cjs')
 const {pickerPage} = require('./workspace-picker.cjs')
 const {quotaMode,quotaService} = require('./quota-refresh.cjs')
 const getQuota = quotaService()
@@ -143,6 +143,11 @@ const server = http.createServer((req,res) => {
     return
   }
   prepare(req)
+  if (req.method==='GET' && req.url.startsWith('/api/alma-web/codex-model?')) {
+    const query=new URLSearchParams(req.url.slice(req.url.indexOf('?')+1))
+    codexSessionModel(query).then(model=>send(res,200,JSON.stringify(model||{}),{'Content-Type':'application/json'}))
+    return
+  }
   if (req.method==='GET' && req.url.startsWith('/api/alma-web/output?')) {
     serveOutput(req,res,send,base).catch(()=>res.destroy())
     return

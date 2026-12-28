@@ -31,3 +31,31 @@ test('empty, missing and malformed metadata have distinct fallback behavior',()=
     {id:'d',label:'d',efforts:['high','ultra','future_level']}
   ])
 })
+
+test('a cold Codex view reads only the model of the same local session and rollout',async t=>{
+  const {DatabaseSync}=require('node:sqlite')
+  const fs=require('node:fs'), path=require('node:path')
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'alma-codex-model-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const {codexSessionModel}=require('../codex-models.cjs')
+  const session='12345678-1234-1234-1234-123456789abc'
+  const dbPath=path.join(dir,'state.sqlite')
+  const file=path.join(dir,'rollout-date-'+session+'.jsonl')
+  const alias=path.join(dir,'other-name')
+  fs.writeFileSync(file,'')
+  fs.symlinkSync(file,alias)
+  const db=new DatabaseSync(dbPath)
+  db.exec('CREATE TABLE threads(id,rollout_path,model,reasoning_effort,private)')
+  db.prepare('INSERT INTO threads VALUES (?,?,?,?,?)').run(session,alias,'example','xhigh','private')
+  db.close()
+  const get=(extra={},id=session,fileName=file,db=dbPath)=>codexSessionModel(
+    new URLSearchParams({pane:'hc:t5b',session,...extra}),
+    async pane=>{assert.equal(pane,'hc:t5b');return {file:fileName,session_id:id}}, db)
+  assert.deepEqual(await get(),{model:'example',effort:'xhigh'})
+  for (const extra of [{pane:'wrong'},{machine:'other'},{computer:'remote'},{session:'wrong'}])
+    assert.equal(await get(extra),undefined)
+  assert.equal(await get({},'changed'),undefined)
+  assert.equal(await get({},session,dbPath),undefined)
+  assert.equal(await get({},session,file,path.join(dir,'missing.sqlite')),undefined)
+  assert.equal(fs.existsSync(path.join(dir,'missing.sqlite')),false)
+})

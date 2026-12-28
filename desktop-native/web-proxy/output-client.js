@@ -169,6 +169,25 @@ function outputClient(links) {
     return changed
   }
   const local=q=>/^hc:t[0-9a-z]+$/.test(q.get('pane')) && !q.has('machine') && !q.has('computer')
+  // ChatStore retains live Codex settings. Only a full load of a long
+  // rollout can need the local thread index before its first settings frame.
+  async function restoreCodexModel(data,pane) {
+    const {settings,file,session_id:id}=data
+    if (!read || !settings || settings.model || settings.effort || !id || !(data.page?.end>2*1024*1024) ||
+        typeof file!=='string' || !file.includes('/rollout-') || !file.endsWith('-'+id+'.jsonl')) return false
+    try {
+      const url=new URL('codex-model',base)
+      url.searchParams.set('pane',pane)
+      url.searchParams.set('session',id)
+      const r=await read(url.href,{signal:AbortSignal.timeout(1500),redirect:'error'})
+      if (!r.ok) return false
+      const pair=await r.json()
+      if (!pair?.model) return false
+      settings.model=pair.model
+      settings.effort=pair.effort
+      return true
+    } catch { return false }
+  }
   async function chat(response,q) {
     if (q.get('limit')!=='60') return response
     const s=local(q)?state(q.get('pane')):null
@@ -201,7 +220,10 @@ function outputClient(links) {
         await s.loading
         if (s.files!==files) return response
       }
-      if (consume(s,items,before,older)) return Response.json(data,{headers:{'Cache-Control':'no-store'}})
+      const files=s.files
+      const restored=!older && !q.has('since') && await restoreCodexModel(data,s.pane)
+      if (s.files!==files || (!older && request<s.applied)) return response
+      if (consume(s,items,before,older) || restored) return Response.json(data,{headers:{'Cache-Control':'no-store'}})
     } catch { /* Preserve upstream responses on protocol changes. */ }
     return response
   }
