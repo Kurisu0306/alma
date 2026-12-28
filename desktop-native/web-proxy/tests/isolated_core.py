@@ -76,7 +76,7 @@ def install(root):
     for module in ("agent.py", "core_bridge.py"):
         shutil.copy(SRC / module, root / "alma" / module)
     sp.run(["/usr/bin/gcc", "-x", "c", "-o", root / "mock/codex", "-"], input=FAKE, text=True, check=True)
-    (root / "alma/routes.local.json").write_text(json.dumps({"hosts": agent.HOSTS}))
+    (root / "alma/routes.local.json").write_text(json.dumps({"hosts": agent.HOSTS, "defaultCodexBypass": True}))
     shutil.copy(root / "mock/codex", root / "mock/agy")
     (root / "mock/display.py").write_text(DISPLAY_PROBE)
 
@@ -189,15 +189,16 @@ def run(root):
             assert snapshot()[pane] == mode
         print(expected, "Ask ↔ Bypass with resume OK", flush=True)
 
-    def launch(agent, account=None, args=None):
+    def launch(agent, account=None, args=None, mode="bypass"):
         payload = {
             "id": "test-" + str(time.time_ns()),
             "workspace_id": wid,
             "prompt": "",
             "agent": agent,
-            "permission_mode": "bypass",
             "args": args or [],
         }
+        if mode is not None:
+            payload["permission_mode"] = mode
         if account:
             payload["account"] = account
         result = req("launch", payload)
@@ -271,6 +272,11 @@ def run(root):
         launch("codex", accounts["company-dev"], args=["-m", "gpt-example", "-c", "model_reasoning_effort=high"])
         assert last().startswith("company-dev ") and "-m gpt-example -c model_reasoning_effort=high" in last(), last()
         print("Default Personal and Company Dev routes OK", flush=True)
+        launch("codex", mode="ask")
+        assert last() == "personal --ask-for-approval on-request --sandbox workspace-write", last()
+        launch("codex", args=["--no-daemon", "--model", "gpt-example"], mode=None)
+        assert last() == "personal " + agent.BYPASS + " --model gpt-example", last()
+        print("Explicit Web Ask and untagged Swarm default OK", flush=True)
         for model, entry in [("magpie/example/model:xhigh", "magpie"), ("gemini-example", "native")]:
             pane = launch("agy", args=["--model", model])
             assert last().startswith(entry + " "), last()

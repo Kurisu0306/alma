@@ -4,7 +4,25 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const {addAgyModels,fillAccountModels} = require('../local-models.cjs')
+const {addLocalModels,addAgyModels,fillAccountModels,options} = require('../local-models.cjs')
+
+test('Codex suggests full access only for opted-in local new-chat pickers',async t=>{
+  const previous = {...options}
+  t.after(()=>{
+    delete options.defaultCodexBypass
+    Object.assign(options,previous)
+  })
+  for (const enabled of [undefined,false,'true',true]) {
+    options.defaultCodexBypass = enabled
+    for (const query of ['', 'account=dev', 'machine=m', 'computer=x&account=dev']) {
+      const info = {models:[{id:'m'}],defaultPermissionMode:'ask'}
+      await addLocalModels(info,'codex',new URLSearchParams(query))
+      const local = !/machine|computer/.test(query)
+      assert.equal(info.defaultPermissionMode,enabled===true && local ? 'bypass' : 'ask')
+      assert.deepEqual(info.models,[{id:'m'}])
+    }
+  }
+})
 
 test('only Company Dev may use the fallback, even with a stale data mapping',async t=>{
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'alma-accounts-'))

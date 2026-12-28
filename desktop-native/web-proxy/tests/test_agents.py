@@ -204,6 +204,26 @@ class Routing(unittest.TestCase):
             [str(agent.HOME / ".local/bin/agy"), "--resume", ID],
         )
 
+    def test_codex_swarm_default_requires_local_opt_in(self):
+        for option in (None, False, "true"):
+            with patch.dict(agent.SETTINGS, {"defaultCodexBypass": option}):
+                command = agent.command("codex", ["--no-daemon"])
+                self.assertEqual(command[1:], ["--ask-for-approval", "on-request", "--sandbox", "workspace-write"])
+
+    @patch.dict(agent.SETTINGS, {"defaultCodexBypass": True})
+    def test_codex_swarm_default_only_for_new_workers(self):
+        tool = str(agent.BASE / "bin/codex-personal")
+        ask = ["--ask-for-approval", "on-request", "--sandbox", "workspace-write"]
+        for model in ([], ["--model", "gpt-example"]):
+            args = ["--no-daemon", *model]
+            self.assertEqual(agent.command("codex", args), [tool, agent.BYPASS, *model])
+            self.assertEqual(agent.command("codex", [agent.TAG + "personal", *args]), [tool, *ask, *model])
+            self.assertEqual(agent.command("codex", [*args, "resume", ID]), [tool, *ask, *model, "resume", ID])
+            self.assertEqual(agent.command("codex", args, str(agent.HOMES / "personal")), [tool, *ask, *model])
+            for explicit in (["--sandbox", "read-only"], ["-a", "on-request"], ["--profile", "restricted"],
+                             ["-c", 'sandbox_mode="read-only"'], [agent.BYPASS]):
+                self.assertEqual(agent.command("codex", [*args, *explicit]), [tool, *model, *explicit])
+
     def test_delayed_codex_launch_still_uses_ask(self):
         for fresh in ({}, {"t1": 10}):
             with patch.object(bridge, "FRESH", fresh), patch.object(bridge.time, "monotonic", return_value=56):

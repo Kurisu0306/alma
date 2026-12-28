@@ -178,13 +178,23 @@ def command(name, args, account=""):
         entry = entry or "personal"
         if entry not in ENTRIES:
             raise ValueError("Unknown Codex entry")
+        # Alma's task/Swarm launch prepends --no-daemon, unlike a fresh Web
+        # Ask (bare argv) or a replay (tagged and/or resume). Recognize only
+        # the worker shapes emitted by MemberArgs, never arbitrary commands.
+        new_worker = SETTINGS.get("defaultCodexBypass") is True and not (tag or account) and (
+            args == ["--no-daemon"]
+            or (len(args) == 3 and args[:2] == ["--no-daemon", "--model"] and not args[2].startswith("-"))
+        )
         if entry == "personal":
             args = [a for a in args if a != "--no-daemon"]
         if tag.endswith(".inherit") and "--yolo" in args:
             # The display-only hint never grants extra rights on replay.
             args.remove("--yolo")
         elif not has_policy(args):
-            args = ["--ask-for-approval", "on-request", "--sandbox", "workspace-write", *args]
+            if new_worker:
+                args = [BYPASS, *args]
+            else:
+                args = ["--ask-for-approval", "on-request", "--sandbox", "workspace-write", *args]
         return [str(BASE / "bin" / ("codex-" + entry)), *args]
     if name != "agy" or tag not in ("", "magpie", "native"):
         raise ValueError("Unknown Alma agent")

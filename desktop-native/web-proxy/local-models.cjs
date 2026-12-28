@@ -59,6 +59,8 @@ function addAgyModels(info,cfg,excluded=options.excludedModelGroups || []) {
 async function addLocalModels(info,agent,query) {
   if (query.has('computer') || query.has('machine')) return
   if (agent==='codex') {
+    // Suggest the local default only. Herdr honors saved and explicit Ask choices.
+    if (options.defaultCodexBypass === true) info.defaultPermissionMode = 'bypass'
     if (query.has('account')) return fillAccountModels(info,query)
     return fillDefaultCodexModels(info,query)
   }
