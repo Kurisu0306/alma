@@ -7,7 +7,7 @@ function outputClient(links) {
   function state(pane) {
     if (!panes.has(pane)) {
       if (panes.size>=8) panes.delete(panes.keys().next().value)
-      panes.set(pane,{pane,files:new Map(),pending:new Map()})
+      panes.set(pane,{pane,files:new Map(),pending:new Map(),requested:0,applied:0})
     }
     return panes.get(pane)
   }
@@ -44,13 +44,13 @@ function outputClient(links) {
     wrap('open',(row,_,flags,mode,cb)=>{
       const fail=()=>cb(Object.assign(Error('File unavailable'),{code:'ENOENT'}))
       if (flags!==0 || (!row.picture && !row.readable) || row.size>32*1024*1024) return fail()
-      const owner=active
+      const owner=active, files=owner.files
       read(row.preview,{signal:AbortSignal.timeout(15000)}).then(r=>{
         // A gateway may gzip or stream the response. Check the decoded length below.
         if (!r.ok || r.redirected) throw Error()
         return r.arrayBuffer()
       }).then(data=>{
-        if (data.byteLength!==row.size || active!==owner) return fail()
+        if (data.byteLength!==row.size || active!==owner || owner.files!==files) return fail()
         const fd=++next
         descriptors.set(fd,{...row,bytes:new Uint8Array(data),pos:0})
         cb(null,fd)
@@ -68,12 +68,12 @@ function outputClient(links) {
   }
   const shared=raw=>links.shared(raw,base)
   function lookup(raw) { return links.resolve(raw) || shared(raw) }
-  async function confirm(s,session,pane,before,refs,linked) {
+  async function confirm(s,files,pane,before,refs,linked) {
     try {
       const r=await read(endpoint(pane,null,before),{signal:AbortSignal.timeout(3500),redirect:'error'})
       if (!r.ok) return
       const rows=await r.json()
-      if (!Array.isArray(rows) || s.session!==session) return
+      if (!Array.isArray(rows) || s.files!==files) return
       for (const {file,size,mtime,widget} of rows) {
         const entry=refs.get(file)
         if (!entry || (linked && s.files.has(file) && !s.files.get(file).linked)) continue
@@ -86,7 +86,7 @@ function outputClient(links) {
   async function index(s,items,before) {
     if (!read || !items?.length) return
     const refs=links.references(items), groups=new Map(), checks=[]
-    if (refs.size) checks.push(confirm(s,s.session,s.pane,before,refs,false))
+    if (refs.size) checks.push(confirm(s,s.files,s.pane,before,refs,false))
     for (const item of items) {
       if (item?.kind!=='assistant') continue
       links.replace(item.text,(entry,label,img,original)=>{
@@ -98,7 +98,7 @@ function outputClient(links) {
     }
     for (const group of groups.values()) {
       const {source,cursor}=group.values().next().value
-      checks.push(confirm(s,s.session,source,cursor,group,true))
+      checks.push(confirm(s,s.files,source,cursor,group,true))
     }
     await Promise.all(checks)
   }
@@ -172,21 +172,36 @@ function outputClient(links) {
   async function chat(response,q) {
     if (q.get('limit')!=='60') return response
     const s=local(q)?state(q.get('pane')):null
-    if (!q.has('before')) active=s
+    const older=q.has('before')
+    const request=s && !older ? ++s.requested : 0
+    const previous=s?.files
+    if (!older) active=s
     response=await response
     if (!s || !response.ok) return response
     try {
       const data=await response.clone().json()
-      if (s.session && data.session_id && s.session!==data.session_id) {
-        s.pending.clear();s.files.clear();s.history=null
+      // Only a current latest-page response can switch sessions. A history
+      // page can arrive after its pane has been reused by a different chat.
+      const changed=s.session && data.session_id && s.session!==data.session_id
+      if (older) {
+        if (s.files!==previous || changed) return response
+      } else {
+        if (request<s.applied) return response
+        s.applied=request
+        if (changed) {
+          // In-flight previews and index reads keep the old map's identity.
+          s.pending.clear();s.files=new Map();s.history=null;s.loading=null
+        }
+        if (data.session_id) s.session=data.session_id
       }
-      if (data.session_id) s.session=data.session_id
       const items=data.page?.items,before=data.page?.end || q.get('before')
       if (items?.length) {
+        const files=s.files
         s.loading=index(s,items,before)
         await s.loading
+        if (s.files!==files) return response
       }
-      if (consume(s,items,before,q.has('before'))) return Response.json(data,{headers:{'Cache-Control':'no-store'}})
+      if (consume(s,items,before,older)) return Response.json(data,{headers:{'Cache-Control':'no-store'}})
     } catch { /* Preserve upstream responses on protocol changes. */ }
     return response
   }
@@ -200,6 +215,7 @@ function outputClient(links) {
         const items=data.page?.items || data.items || (data.item?[data.item]:null)
         if (!items) return
         const s=state(pane), before=data.page?.end || data.end
+        if (s.session && data.session_id && s.session!==data.session_id) return
         index(s,items,before).catch(()=>{})
         if (consume(s,items,before)) Object.defineProperty(e,'data',{value:JSON.stringify(data)})
       } catch { /* Ignore unsupported frames. */ }

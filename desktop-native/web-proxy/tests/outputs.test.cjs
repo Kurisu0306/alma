@@ -271,3 +271,31 @@ test('the native list loads on demand, handles continuation, and resets on a new
   assert.equal(c.fileURL(new URLSearchParams({path:report}),true),undefined)
   assert.equal(c.history('hc:t7',index.revision),'loading')
 })
+
+test('a delayed chat or history page cannot restore a recycled pane’s old files',async()=>{
+  for (const extra of [{},{before:75}]) {
+    const c=client({fetch:async()=>Response.json([{file:report,size:4,mtime:50},{file:photo,size:12,mtime:60}])})
+    const show=(res,params={})=>c.chat(res,new URLSearchParams({pane:'hc:t7',limit:60,...params}))
+    await show(Response.json(transcript(75,98,[])))
+    let finish
+    const old=show(new Promise(resolve=>{finish=resolve}),extra)
+    await show(Response.json({session_id:'second',page:{end:45,items:[receipt]}}))
+    finish(Response.json(transcript(50,75,[reply])))
+    await old
+    assert.equal(c.fileURL(new URLSearchParams({path:report}),true),undefined)
+    assert.equal(new URL(c.fileURL(new URLSearchParams({path:photo}),true)).searchParams.get('before'),'45')
+  }
+})
+
+test('a preview still loading when a pane switches sessions cannot open in the new one',async()=>{
+  const fs={constants:{O_WRONLY:-1}}
+  let finish
+  const c=client({fs,fetch:async url=>url.includes('index=1')?
+    Response.json([{file:report,size:4,mtime:50}]):new Promise(resolve=>{finish=resolve})})
+  const q=new URLSearchParams({pane:'hc:t7',limit:60})
+  await c.chat(Response.json(transcript(75,98,[reply])),q)
+  const opened=new Promise(resolve=>fs.open(report,0,0,(err,fd)=>resolve(err?.code||fd)))
+  await c.chat(Response.json({session_id:'second',page:{end:45,items:[]}}),q)
+  finish(new Response('demo'))
+  assert.equal(await opened,'ENOENT')
+})
