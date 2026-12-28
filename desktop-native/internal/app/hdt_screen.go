@@ -238,7 +238,7 @@ func (a *App) hdtScreenCame(st *hdtScreenState) {
 		return
 	}
 	a.win.Post(func() {
-		if !st.paintNew() {
+		if st.feed.ClipboardPending() || !st.paintNew() {
 			a.win.Invalidate()
 		}
 	})
@@ -525,6 +525,8 @@ type hdtScreenState struct {
 	hovered         bool
 	viewW, viewH    float32
 	focused         bool
+	clipboardFrame  uint64
+	clipboardUntil  time.Time
 	wasAnimating    bool // enclosing chrome (sidebar/dock/lead) was sliding; settle once before SetSize
 	hadSize         bool // SetSize has been sent at least once for this feed
 	remounted       bool // element remounted after unmount; reclaim pane size once laid out
@@ -625,6 +627,8 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 // hdtSend queues input for the pane: like goes with like, one call after
 // another in the order pressed.
 func (a *App) hdtSend(st *hdtScreenState, next herdr.TerminalInput) {
+	// Only input sent to this terminal can authorize a live write.
+	st.clipboardUntil = time.Now().Add(5 * time.Second)
 	st.history = nil
 	st.pinned = true
 	st.ga1Input() // ga1
@@ -861,6 +865,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			g.Focus()
 		}
 		if st.copyReq {
+			st.clipboardUntil = time.Time{}
 			st.copyReq = false
 			if t := st.selText(); t != "" {
 				c.WriteClipboard(t)
@@ -881,6 +886,21 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			st.feed.ClaimSize() // the size is this view's again after another viewer's
 		}
 		st.focused = g.Focused()
+		// The feed can outlive its view. Invalidate a previous focus if this
+		// terminal was absent, even when it comes back already focused.
+		if c.Frame() > st.clipboardFrame+1 {
+			st.feed.TakeClipboard(false)
+			st.clipboardUntil = time.Time{}
+		}
+		st.clipboardFrame = c.Frame()
+		active := st.focused && b.W > 0 && b.H > 0 && c.WindowFocused() && !c.Services().Occluded()
+		if !active {
+			st.clipboardUntil = time.Time{}
+		}
+		if text := st.feed.TakeClipboard(active); text != "" && time.Now().Before(st.clipboardUntil) {
+			st.clipboardUntil = time.Time{}
+			c.WriteClipboard(text)
+		}
 		// The input method composes at the terminal's cursor, where the
 		// program puts what is typed: its candidate window and the
 		// composing text sat at the view's bottom left, or where it was
