@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	codexQuestionCount = lazyre.New(`^\? [1-9][0-9]* questions?$`)
+	codexQuestionCount = lazyre.New(`^\? ([1-9][0-9]* questions?)( · [0-9]+s)?$`)
 	codexQuestionIndex = lazyre.New(`^[1-9][0-9]* of [1-9][0-9]*$`)
 )
 
@@ -35,7 +35,13 @@ func CodexFollowUp(plain string) *PendingPrompt {
 		}
 	}
 	for i, line := range body {
-		if line == "shift+← to answer" && i > 0 && codexQuestionCount.MatchString(body[i-1]) {
+		if line == "shift+← to answer" && i > 0 {
+			// The countdown appears partway through the turn. Ignore it
+			// when confirming that a click still refers to this queue.
+			match := codexQuestionCount.FindStringSubmatch(body[i-1])
+			if match == nil {
+				continue
+			}
 			// This hint sits just above the main composer. Never read an
 			// old copy in the transcript as an open dialog.
 			tail := body[i+1:]
@@ -45,7 +51,7 @@ func CodexFollowUp(plain string) *PendingPrompt {
 			if len(tail) == 0 || len(tail) > 6 || !strings.HasPrefix(tail[0], "›") || hintRow(tail) >= 0 {
 				return nil
 			}
-			count := strings.TrimPrefix(body[i-1], "? ")
+			count := match[1]
 			return &PendingPrompt{Question: &count, Cursor: -1, CodexFollowUp: true}
 		}
 	}

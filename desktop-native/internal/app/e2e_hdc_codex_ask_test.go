@@ -18,7 +18,7 @@ func TestE2EHdcCodexFollowUp(t *testing.T) {
 	const queue = "• Working (5s • esc to interrupt)\n• Queued follow-up inputs\n"
 	const keys = "\n  enter submit   ^] skip   shift+→ main prompt"
 	screens := []string{
-		queue + "  ? 2 questions\n    shift+← to answer\n\n› Ask Codex to do anything\n\n  ? for shortcuts",
+		queue + "  ? 2 questions · 20s\n    shift+← to answer\n\n› Ask Codex to do anything\n\n  ? for shortcuts",
 		queue + "  1 of 2\n  Which color?\n  › 1. Orange\n    2. Green\n    3. Other" + keys + "   shift+← next question",
 		queue + "  Why?\n  Type your answer" + keys,
 		"• Working (10s • esc to interrupt)\n› Ask Codex to do anything",

@@ -13,6 +13,10 @@ func TestCodexFollowUp(t *testing.T) {
 	if p := CodexFollowUp(closed); p == nil || !p.CodexFollowUp || p.Cursor != -1 || len(p.Options) != 0 || *p.Question != "1 question" {
 		t.Fatalf("collapsed queue: %+v", p)
 	}
+	countdown := strings.Replace(closed, "1 question", "1 question · 18s", 1)
+	if p := CodexFollowUp(countdown); p == nil || !IsSameAsk(p, CodexFollowUp(closed)) {
+		t.Fatalf("countdown changed the queue's identity: %+v", p)
+	}
 	p := CodexFollowUp(open)
 	if p == nil || p.Cursor != 0 || *p.Header != "1 of 2" || *p.Question != "要换行的问题？" || len(p.Options) != 3 || p.Options[0].Label != "特别长的选项内容" || !p.IsFreeText(2) || p.IsFreeText(0) {
 		t.Fatalf("choices: %+v", p)
@@ -29,6 +33,7 @@ func TestCodexFollowUp(t *testing.T) {
 		open + "\n› main input", "<hc>\n" + open + "\n</hc>", queue + footer,
 		strings.Replace(open, "› 1.", "1.", 1), strings.Replace(open, "Other", "half typed", 1),
 		closed + "\n\n1. Yes\n2. No\nenter to confirm",
+		strings.Replace(closed, "1 question", "1 question · ignored", 1),
 	} {
 		if p := CodexFollowUp(screen); p != nil {
 			t.Errorf("unexpected queue for %q: %+v", screen, p)
