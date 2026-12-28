@@ -340,3 +340,14 @@ test('a delayed Codex lookup cannot populate a replacement session or block its 
   lookup.resolve(Response.json({model:'old-model',effort:'high'}))
   assert.equal((await (await previous).json()).settings.model,null)
 })
+
+test('history asks the dock for a delayed retry after a transient failure',async()=>{
+  let calls=0
+  const c=client({fetch:async()=>{calls++; return new Response('',{status:409})}})
+  await c.chat(Response.json(transcript(0,10,[])),new URLSearchParams({pane:'hc:t7',limit:60}))
+  assert.equal(c.history('hc:t7',0),'loading')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(c.history('hc:t7',0),'retry')
+  assert.equal(c.history('hc:t7',0),'retry')
+  assert.equal(calls,1)
+})

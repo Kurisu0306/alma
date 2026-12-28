@@ -239,6 +239,7 @@ type outCache struct {
 // outPanelSt is one panel's own state.
 type outPanelSt struct {
 	webHistory webOutputSnapshot
+	webCwd     string // local Herdr workspace, for exact preview lookup only
 	task       string // the subagent whose outputs are shown; "" is the conversation's own
 	taskPane   string // split pane owning task when opened from another split pane; "" is the routed pane
 	pick       bool   // the picker's menu is open
@@ -508,7 +509,7 @@ func (a *App) outOpen(st *outPanelSt, f outFile) {
 		path := f.downloadPath()
 		switch outViewKind(path) {
 		case outViewPage:
-			if webPreviewHTML(path) {
+			if preview := hdcResolvePath(path, st.webCwd, ""); preview != "" && webPreviewHTML(preview) {
 				return
 			}
 			fallthrough
@@ -1437,15 +1438,20 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 			hdcOutSubStop(ps)
 		}
 	}
+	s.outputs.webCwd = ""
 	if webBuild && sel != nil && !sel.Remote && ps != nil && outPicked(&s.outputs, tasks) == nil {
+		s.outputs.webCwd = sel.Pane.Cwd
 		index := &s.outputs.webHistory
 		switch raw := webOutputHistory(sel.Pane.ID, index.Revision); raw {
 		case "loading":
-			c.Invalidate()
+			c.After(200 * time.Millisecond)
 			if len(files) == 0 {
 				ui.Box(c.Key("output-history")).Grow(1).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Children(func() { outViewSpin(c, p) })
 				return
 			}
+		case "retry":
+			*index = webOutputSnapshot{}
+			c.After(15 * time.Second)
 		case "":
 			*index = webOutputSnapshot{}
 		default:

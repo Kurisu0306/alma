@@ -337,7 +337,7 @@ function outputClient(links) {
       const request=s.history={}
       loadHistory(s,request).catch(()=>{request.retry=Date.now()+15000})
     }
-    if (s.history.retry) return ''
+    if (s.history.retry) return 'retry'
     if (!s.history.revision) return 'loading'
     return s.history.revision===known?'same':s.history.json
   }
