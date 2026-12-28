@@ -27,6 +27,19 @@ function codexModels(cache) {
   return models
 }
 
+function personalCatalogue() {
+  const file=require('node:os').homedir()+'/.local/share/codex-private/homes/personal/models_cache.json'
+  return JSON.parse(require('node:fs').readFileSync(file,'utf8'))
+}
+
+// Only the unscoped local launcher defaults to Personal. Explicit account IDs
+// are opaque: leave their catalogue (even an empty one) to the server.
+function fillDefaultCodexModels(info,query,read=personalCatalogue) {
+  if (info.loading || !Array.isArray(info.models) || info.models.length ||
+      query.has('account') || query.has('computer') || query.has('machine')) return
+  info.models=codexModels(read())
+}
+
 // A browser opened mid-turn may never have seen the model. The installed
 // server only reads the last 2 MiB, but Codex keeps the pair on its thread.
 // Check both the live pane and the rollout (homes can be symlinked).
@@ -52,4 +65,4 @@ async function codexSessionModel(query, read=require('./chat-images.cjs').readTr
   } catch { /* A missing or locked local index leaves the server's answer intact. */ }
 }
 
-module.exports = {codexModels,codexSessionModel}
+module.exports = {codexModels,fillDefaultCodexModels,codexSessionModel}

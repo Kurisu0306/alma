@@ -5,7 +5,7 @@ const {ttlSeconds, openSessions} = require('./sessions.cjs')
 const {cachedImage,linkedImage} = require('./chat-images.cjs')
 const {serveOutput} = require('./output-files.cjs')
 const outputLinks = require('./output-links.cjs')
-const {codexModels,codexSessionModel} = require('./codex-models.cjs')
+const {fillDefaultCodexModels,codexSessionModel} = require('./codex-models.cjs')
 const {pickerPage} = require('./workspace-picker.cjs')
 const {quotaMode,quotaService} = require('./quota-refresh.cjs')
 const getQuota = quotaService()
@@ -52,13 +52,8 @@ function prepare(req) {
   req.headers.origin = 'http://127.0.0.1:23001'
 }
 // Keep upstream catalogues and per-account defaults intact.
-function addLocalModels(info,agent) {
-  if(agent==='codex') {
-    if(info.models.length) return
-    const cache=JSON.parse(fs.readFileSync(require('node:os').homedir()+'/.local/share/codex-private/homes/personal/models_cache.json','utf8'))
-    info.models=codexModels(cache)
-    return
-  }
+function addLocalModels(info,agent,query) {
+  if(agent==='codex') return fillDefaultCodexModels(info,query)
   const cfg=JSON.parse(fs.readFileSync(require('node:os').homedir()+'/.gemini/antigravity-cli/magpie-settings.json','utf8'))
   const known=new Set(info.models.map(m=>m.id))
   for(const id of Object.keys(cfg.customModelsConfig.customModels)) {
@@ -69,7 +64,7 @@ function addLocalModels(info,agent) {
   // A stale Magpie selection in agy's global file must not change the native default.
   if(info.current?.model?.startsWith('magpie/')) delete info.current.model
 }
-function agentModels(req,res,agent) {
+function agentModels(req,res,agent,query) {
   http.get('http://127.0.0.1:23001'+req.url, up => {
     let body=''
     up.setEncoding('utf8')
@@ -81,7 +76,7 @@ function agentModels(req,res,agent) {
           const info=JSON.parse(body)
           // Local Antigravity only. An explicit Ask selection still reaches Alma unchanged.
           if (agent === 'agy' && options.defaultAgyBypass===true) info.defaultPermissionMode = 'bypass'
-          try { addLocalModels(info,agent) } catch { /* Local model caches are optional. */ }
+          try { addLocalModels(info,agent,query) } catch { /* Local model caches are optional. */ }
           body=JSON.stringify(info)
         } catch { /* Fall back to the upstream response if a local cache is unavailable. */ }
       }
@@ -170,9 +165,9 @@ const server = http.createServer((req,res) => {
     }
   }
   if(req.method==='GET' && req.url.startsWith('/api/herdr/models?')) {
-    const q=new URLSearchParams(req.url.split('?')[1])
+    const q=new URL(req.url,'http://localhost').searchParams
     const agent=q.get('agent')
-    if(['agy','codex'].includes(agent) && !q.has('computer') && !q.has('machine')) return agentModels(req,res,agent)
+    if(['agy','codex'].includes(agent) && !q.has('computer') && !q.has('machine')) return agentModels(req,res,agent,q)
   }
   if(home) {
     // Read the active package's index on every visit so updates can change asset hashes.

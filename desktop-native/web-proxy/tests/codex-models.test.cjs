@@ -59,3 +59,25 @@ test('a cold Codex view reads only the model of the same local session and rollo
   assert.equal(await get({},session,file,path.join(dir,'missing.sqlite')),undefined)
   assert.equal(fs.existsSync(path.join(dir,'missing.sqlite')),false)
 })
+
+test('personal fallback never fills an explicit account, pending request or remote catalogue',()=>{
+  const {fillDefaultCodexModels}=require('../codex-models.cjs')
+  let reads=0
+  const read=()=>{ reads++; return {models:[visible('personal-only',['high'])]} }
+  for(const q of ['account=dev','account=data','account=unknown','account=&account=dev','machine=x','computer=x']) {
+    const info={models:[]}
+    fillDefaultCodexModels(info,new URLSearchParams(q),read)
+    assert.deepEqual(info.models,[])
+  }
+  const pending={models:[],loading:true}
+  fillDefaultCodexModels(pending,new URLSearchParams('fast=1'),read)
+  assert.deepEqual(pending.models,[])
+  const populated={models:[{id:'server'}]}
+  fillDefaultCodexModels(populated,new URLSearchParams(),read)
+  assert.deepEqual(populated.models,[{id:'server'}])
+  assert.equal(reads,0)
+  const info={models:[]}
+  fillDefaultCodexModels(info,new URLSearchParams('agent=codex'),read)
+  assert.equal(info.models[0].id,'personal-only')
+  assert.equal(reads,1)
+})
