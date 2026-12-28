@@ -501,9 +501,36 @@ func (a *App) outFiles(c *ui.Context, p *theme.Palette, st *outPanelSt, files []
 // outOpen opens f in full in the panel, or in the editor when the panel
 // can't show it.
 func (a *App) outOpen(st *outPanelSt, f outFile) {
+	if webFileUI {
+		// A tool can create a row before the browser has a local stat
+		// result. Open that row through the workspace API, just like Files.
+		path := f.downloadPath()
+		switch outViewKind(path) {
+		case outViewPage:
+			if webPreviewHTML(path) {
+				return
+			}
+			fallthrough
+		case outViewNone:
+			a.webDownloadArtFile(nil, path)
+			return
+		default:
+			if f.abs == "" {
+				a.artOpenFile(path)
+				return
+			}
+		}
+	}
 	if !a.outViewOpen(st, f) && f.abs != "" {
 		a.outEditor(f)
 	}
+}
+
+func (f outFile) downloadPath() string {
+	if f.abs != "" {
+		return f.abs
+	}
+	return f.path
 }
 
 // outDay is the heading a file's day is listed under.
@@ -561,8 +588,8 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			move = -1
 		}
 		b.ContextMenu(func(m *ui.Menu) {
-			if f.abs != "" && outViewKind(f.abs) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
-				a.outViewOpen(st, f)
+			if (webFileUI || f.abs != "") && outViewKind(f.path) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
+				a.outOpen(st, f)
 			}
 			if !webFileUI && f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
 				a.outEditor(f)
@@ -570,7 +597,7 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			if ops.attach != nil && m.Item(i18n.T("outputs.attach", "Attach")).Chosen() {
 				ops.attach(f)
 			}
-			if webFileUI && ops.download != nil && f.abs != "" && m.Item(webDownloadLabel()).Chosen() {
+			if webFileUI && ops.download != nil && m.Item(webDownloadLabel()).Chosen() {
 				ops.download(f)
 			}
 			if !webFileUI && ops.reveal != nil && f.abs != "" && m.Item(artRevealLabel()).Chosen() {
@@ -604,10 +631,13 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			return
 		}
 		ghost := ghostIcon{w: 26, radius: 7, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
+		if webFileUI && outViewKind(f.path) != outViewNone && ghost.build(c.Key("preview"), p, artFIEye, i18n.T("artifactsUi.preview", "Preview")).Clicked() {
+			a.outOpen(st, f)
+		}
 		if ops.attach != nil && ghost.build(c.Key("attach"), p, artFIPaperclip, i18n.T("outputs.attach", "Attach")).Clicked() {
 			ops.attach(f)
 		}
-		if webFileUI && ops.download != nil && f.abs != "" {
+		if webFileUI && ops.download != nil {
 			if ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
 				ops.download(f)
 			}
@@ -1318,7 +1348,7 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
 			attach:   func(f outFile) { a.artMentionPath(s, f.rel) },
 			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
-			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
+			download: func(f outFile) { a.webDownloadArtFile(s, f.downloadPath()) },
 		})
 	})
 }
@@ -1381,7 +1411,7 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				d.caret, d.focus = len([]rune(d.text)), true
 			},
 			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
-			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
+			download: func(f outFile) { a.webDownloadArtFile(s, f.downloadPath()) },
 		})
 	})
 }

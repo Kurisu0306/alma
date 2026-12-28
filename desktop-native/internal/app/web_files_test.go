@@ -253,3 +253,30 @@ func TestWebCmpAddPathUploadsNonImageFile(t *testing.T) {
 		t.Fatalf("web attachment leaked virtual path: %q", atts[0].filePath)
 	}
 }
+
+func TestWebOutputOpen(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	dls := withWebFileUI(t)
+	a := New()
+	a.client = api.NewClient("http://srv:39761")
+	s := a.artS()
+	s.wsID, s.wsPath = "test", "/work"
+	for _, name := range []string{"report.md", "photo.png"} {
+		f := outFile{path: "outputs/" + name}
+		a.outOpen(&s.outputs, f)
+		if s.files.pending != f.path {
+			t.Fatalf("stat-less %s pending = %q", name, s.files.pending)
+		}
+		f.abs = "/work/" + f.path
+		a.outOpen(&s.outputs, f)
+		if s.outputs.view != f.abs {
+			t.Fatalf("verified %s view = %q", name, s.outputs.view)
+		}
+	}
+	for _, name := range []string{"book.xlsx", "bundle.zip", "page.html"} {
+		a.outOpen(&s.outputs, outFile{path: "outputs/" + name})
+	}
+	if len(*dls) != 3 || (*dls)[0].url != "http://srv:39761/api/workspaces/test/files-binary/outputs/book.xlsx?download=1" {
+		t.Fatalf("downloads = %+v", *dls)
+	}
+}

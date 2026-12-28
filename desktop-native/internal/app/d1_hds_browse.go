@@ -30,7 +30,7 @@ func (a *App) d1HdsFolderRow(c *ui.Context, p *theme.Palette, st *herdr.Store, l
 			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 		})
 		if b.Clicked() {
-			if local {
+			if local && !webFileUI {
 				a.d1HdsPickFolder(st)
 			} else if st != nil {
 				a.hdsOpenBrowse(st)

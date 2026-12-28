@@ -66,3 +66,11 @@ func webPrefWrite(name string, b []byte) bool {
 	js.Global().Get("localStorage").Call("setItem", webPrefKey(name), string(b))
 	return true
 }
+
+// The desktop dock's loopback preview server is absent in a browser.
+// The authenticated gateway may expose a sandboxed, exact-path preview.
+func webPreviewHTML(path string) (opened bool) {
+	defer func() { _ = recover() }()
+	o := js.Global().Get("almaWebOutputs")
+	return o.Truthy() && o.Get("openHTML").Type() == js.TypeFunction && o.Call("openHTML", path).Truthy()
+}
