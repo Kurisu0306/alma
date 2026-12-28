@@ -187,6 +187,14 @@ function outputClient(links) {
       return true
     } catch { return false }
   }
+  function resetSession(s) {
+    s.pending.clear()
+    s.files=new Map()
+    s.history=null
+    s.loading=null
+    s.socket=null
+    s.session=null
+  }
   async function chat(response,q) {
     if (q.get('limit')!=='60') return response
     const s=local(q)?state(q.get('pane')):null
@@ -208,7 +216,7 @@ function outputClient(links) {
         s.applied=request
         if (changed) {
           // In-flight previews and index reads keep the old map's identity.
-          s.pending.clear();s.files=new Map();s.history=null;s.loading=null
+          resetSession(s)
         }
         if (data.session_id) s.session=data.session_id
       }
@@ -229,13 +237,22 @@ function outputClient(links) {
   function socket(ws,url) {
     if (!local(url.searchParams)) return
     const pane=url.searchParams.get('pane')
+    const s=state(pane)
+    s.socket=ws
     ws.addEventListener('message',e=>{
-      if (typeof e.data!=='string') return
+      if (s.socket!==ws || typeof e.data!=='string') return
       try {
         const data=JSON.parse(e.data)
+        if (data.type==='session_changed') {
+          // The server closes this stream. Fence off its late frames and
+          // any pages started before the replacement chat is loaded.
+          resetSession(s)
+          s.applied=++s.requested
+          return
+        }
         const items=data.page?.items || data.items || (data.item?[data.item]:null)
         if (!items) return
-        const s=state(pane), before=data.page?.end || data.end
+        const before=data.page?.end || data.end
         if (s.session && data.session_id && s.session!==data.session_id) return
         index(s,items,before).catch(()=>{})
         if (consume(s,items,before)) Object.defineProperty(e,'data',{value:JSON.stringify(data)})

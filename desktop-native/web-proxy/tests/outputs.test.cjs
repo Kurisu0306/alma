@@ -351,3 +351,24 @@ test('history asks the dock for a delayed retry after a transient failure',async
   assert.equal(c.history('hc:t7',0),'retry')
   assert.equal(calls,1)
 })
+
+test('session_changed immediately retires the old output map, pending pages and socket',async()=>{
+  const c=client({fetch:async()=>Response.json([{file:report,size:4,mtime:50}])})
+  const q=new URLSearchParams({pane:'hc:t7',limit:60}), file=new URLSearchParams({path:report})
+  await c.chat(Response.json(transcript(75,98,[reply])),q)
+  assert.ok(c.fileURL(file,true))
+  const ws=new EventTarget()
+  c.socket(ws,new URL('wss://example.test/ws/herdr/chat?pane=hc%3At7'))
+  let finish
+  const old=c.chat(new Promise(resolve=>{finish=resolve}),q)
+  const send=data=>ws.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)}))
+  send({type:'session_changed',session_id:null})
+  assert.equal(c.fileURL(file,true),undefined)
+  send({item:reply,end:104})
+  finish(Response.json(transcript(75,98,[reply])))
+  await old
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(c.fileURL(file,true),undefined)
+  await c.chat(Response.json({session_id:'second',page:{end:78,items:[reply]}}),q)
+  assert.equal(new URL(c.fileURL(file,true)).searchParams.get('before'),'78')
+})

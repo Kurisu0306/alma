@@ -58,6 +58,10 @@ test('a cold Codex view reads only the model of the same local session and rollo
   assert.equal(await get({},session,dbPath),undefined)
   assert.equal(await get({},session,file,path.join(dir,'missing.sqlite')),undefined)
   assert.equal(fs.existsSync(path.join(dir,'missing.sqlite')),false)
+  const writer=new DatabaseSync(dbPath)
+  writer.exec('BEGIN EXCLUSIVE')
+  setTimeout(()=>{writer.exec('ROLLBACK');writer.close()},5)
+  assert.deepEqual(await get(),{model:'example',effort:'xhigh'})
 })
 
 test('personal fallback never fills an explicit account, pending request or remote catalogue',()=>{

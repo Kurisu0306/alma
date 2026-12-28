@@ -52,11 +52,20 @@ async function codexSessionModel(query, read=require('./chat-images.cjs').readTr
     const chat=await read(pane)
     if (chat?.session_id!==id || !chat.file?.endsWith('-'+id+'.jsonl')) return
     const {DatabaseSync}=require('node:sqlite')
-    const db=new DatabaseSync(dbPath,{readOnly:true,timeout:0})
     let row
-    try {
-      row=db.prepare('SELECT rollout_path, model, reasoning_effort FROM threads WHERE id=?').get(id)
-    } finally { db.close() }
+    for (let attempt=0; ; attempt++) {
+      try {
+        const db=new DatabaseSync(dbPath,{readOnly:true,timeout:0})
+        try {
+          row=db.prepare('SELECT rollout_path, model, reasoning_effort FROM threads WHERE id=?').get(id)
+        } finally { db.close() }
+        break
+      } catch (err) {
+        // SQLITE_BUSY: give a concurrent writer time without blocking the gateway.
+        if (attempt || (err.errcode & 255)!==5) throw err
+        await new Promise(resolve=>setTimeout(resolve,30))
+      }
+    }
     if (!row || typeof row.model!=='string' || !/^[\w./:-]{1,256}$/.test(row.model)) return
     const {realpath}=require('node:fs/promises')
     if (await realpath(chat.file)!==await realpath(row.rollout_path)) return
