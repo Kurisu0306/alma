@@ -1,6 +1,8 @@
 """Routing, scope, and least-privilege regressions. Does not touch running sessions."""
 
+import asyncio
 import json
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -191,9 +193,43 @@ class Routing(unittest.TestCase):
             [str(agent.HOME / ".local/bin/agy"), "--resume", ID],
         )
 
+    def test_delayed_codex_launch_still_uses_ask(self):
+        for fresh in ({}, {"t1": 10}):
+            with patch.object(bridge, "FRESH", fresh), patch.object(bridge.time, "monotonic", return_value=56):
+                for cmd in [b"codex\r", b"codex -m example -c 'model_reasoning_effort=high'\r",
+                            b"codex resume 123\r"]:
+                    routed = bridge.launch_bytes("t1", cmd)
+                    self.assertEqual(routed, bridge.LAUNCHER + b" " + cmd)
+                    argv = shlex.split(routed.decode())
+                    self.assertEqual(agent.command(argv[1], argv[2:])[1:5],
+                                     ["--ask-for-approval", "on-request", "--sandbox", "workspace-write"])
+        bypass = b"codex --dangerously-bypass-approvals-and-sandbox\r"
+        argv = shlex.split(bridge.launch_bytes("t1", bypass).decode())
+        self.assertEqual(agent.command(argv[1], argv[2:])[1:], [agent.BYPASS])
+
+    def test_only_local_one_shot_attach_rewrites_codex(self):
+        from unittest.mock import AsyncMock, Mock
+
+        async def send(**kwargs):
+            params = dict(terminal="t1", observe=False, history=0)
+            params.update(kwargs)
+            def frame(channel, data):
+                return bridge.HEADER.pack(channel, 0, len(data)) + data
+            reader = asyncio.StreamReader()
+            request = json.dumps(dict(method="terminal.attach", params=params)).encode()
+            reader.feed_data(frame(0, request) + frame(1, b"codex\r"))
+            reader.feed_eof()
+            writer = Mock(drain=AsyncMock())
+            await bridge.first_input(reader, writer)
+            return writer.write.call_args.args[0][bridge.HEADER.size:]
+
+        self.assertEqual(asyncio.run(send()), bridge.LAUNCHER + b" codex\r")
+        for args in [dict(observe=True), dict(history=30), dict(on="remote"), dict(terminal="host/t1")]:
+            self.assertEqual(asyncio.run(send(**args)), b"codex\r")
+
     def test_unrelated_data_is_untouched(self):
         for payload in [
-            b"codex resume 123\r",
+            b"codex resume 123\n",
             b"echo hi\r",
             b"codex --alma-entry=personal\nmore\r",
             b"hello",

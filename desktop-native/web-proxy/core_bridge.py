@@ -98,7 +98,10 @@ def launch_bytes(addr, payload):
         return payload
     args = match["args"] or b""
     fresh = time.monotonic() - FRESH.pop(addr, -100) < 45
-    if not (fresh or match["env"] or b" --alma-entry=" in args or b" --model magpie/" in args):
+    # A workspace shell can wait indefinitely for its first prompt, including
+    # across a bridge restart. Codex needs the launcher to enforce Ask even
+    # without a selected home. Only agy uses freshness for native launches.
+    if match["kind"] != b"codex" and not (fresh or match["env"] or b" --alma-entry=" in args or b" --model magpie/" in args):
         return payload
     pos = match.start("kind")
     # Only an explicit assignment made by Alma selects an account. A shell
@@ -132,7 +135,8 @@ async def first_input(reader, writer):
                 p = req["params"]
                 if light_display(req):
                     data = json.dumps(req, ensure_ascii=False, separators=(",", ":")).encode()
-                if req["method"] == "terminal.attach" and p.get("observe") is False and p.get("history") == 0:
+                if (req["method"] == "terminal.attach" and not p.get("on")
+                        and p.get("observe") is False and p.get("history") == 0):
                     addr = p["terminal"]
                 else:
                     passthrough = True
