@@ -926,8 +926,8 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		}
 		// Ctrl+L, the shell's clear, likewise: the window's Focus Input
 		// takes it on Windows and Linux.
-		if g.Shortcut(ui.Ctrl, ui.KeyL) && st.composing == "" {
-			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
+		if ctrl := hdtTerminalMods(ui.Ctrl); g.Shortcut(ctrl, ui.KeyL) && st.composing == "" {
+			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ctrl, Time: c.Now()})
 		}
 		st.appMouse, st.cellW, st.mouseCols, st.mouseRows = nil, shownSize*cell, columns, fs.Rows
 		if st.history == nil && !(s.mode == "reflow" && windowColumns < columns) {
@@ -1102,16 +1102,39 @@ func (st *hdtScreenState) pos(x, y float32) [2]int {
 // Edit menu (InputCommand), and Ctrl+C is always ^C.
 var hdtCtrlCopies = runtime.GOOS != "darwin"
 
-// clipKey takes a clipboard key of hdtCtrlCopies.
-func (st *hdtScreenState) clipKey(ev ui.InputEvent) bool {
-	if !hdtCtrlCopies {
-		return false
+// MyGo maps Command to Ctrl and Control to Super for app shortcuts in
+// Mac browsers. A terminal needs the physical modifiers in both directions.
+var hdtMacWeb bool
+
+func hdtTerminalMods(mods ui.Modifiers) ui.Modifiers {
+	if hdtMacWeb {
+		switch mods & (ui.Ctrl | ui.Super) {
+		case ui.Ctrl, ui.Super:
+			return mods ^ (ui.Ctrl | ui.Super)
+		}
 	}
+	return mods
+}
+
+// clipKey takes a clipboard key of hdtCtrlCopies, or a browser copy.
+func (st *hdtScreenState) clipKey(ev ui.InputEvent) bool {
 	key := ev.Key
 	if key == ui.KeyUnknown {
 		key = ev.PhysicalKey // a non-Latin layout: the key where C and V are
 	}
-	switch mods := ev.Mods & (ui.Ctrl | ui.Shift | ui.Alt | ui.Super); {
+	mods := ev.Mods & (ui.Ctrl | ui.Shift | ui.Alt | ui.Super)
+	if hdtMacWeb {
+		// The browser sends the copy key directly and paste as a command.
+		if key == ui.KeyC && mods == ui.Super {
+			st.copyReq = !st.sel.empty()
+			return true
+		}
+		return false
+	}
+	if !hdtCtrlCopies {
+		return false
+	}
+	switch {
 	case key == ui.KeyC && (mods == ui.Ctrl && !st.sel.empty() || mods == ui.Ctrl|ui.Shift):
 		if !st.sel.empty() {
 			st.copyReq, st.copyClear = true, true
@@ -1132,6 +1155,7 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 	}
 	switch ev.Kind {
 	case ui.InputKeyDown:
+		ev.Mods = hdtTerminalMods(ev.Mods)
 		mods := ev.Mods
 		if mods&ui.Super != 0 && mods&(ui.Ctrl|ui.Alt) == 0 && s.mode != "fit" {
 			switch ev.Key {

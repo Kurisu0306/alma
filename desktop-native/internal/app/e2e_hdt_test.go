@@ -468,6 +468,32 @@ func TestE2EHdtScreenClipboard(t *testing.T) {
 	tt.Key(ui.Super, ui.KeyV)
 	tt.Command("paste")
 	pastedText("Command+V")
+
+	// Mac browser keys arrive with MyGo's app-shortcut modifiers.
+	oldWeb := hdtMacWeb
+	t.Cleanup(func() { hdtMacWeb = oldWeb })
+	hdtMacWeb, hdtCtrlCopies = true, true
+	selectWord()
+	reset()
+	tt.SetClipboard("")
+	tt.Key(ui.Ctrl, ui.KeyC)
+	quiet("web Command+C")
+	if got := tt.Clipboard(); got != "README" {
+		t.Errorf("web Command+C copied %q", got)
+	}
+	tt.Key(ui.Super, ui.KeyC)
+	p.until(t, "web Control+C with a selection", 5*time.Second, tt, func() bool { k, _ := sent(); return slices.Contains(k, "ctrl+c") })
+	reset()
+	tt.Key(ui.Ctrl, ui.KeyC)
+	tt.Key(ui.Ctrl, ui.KeyD)
+	quiet("web Command+C without a selection and Command+D")
+	tt.Key(ui.Super, ui.KeyD)
+	tt.Key(ui.Super, ui.KeyL)
+	tt.Key(ui.Ctrl, ui.KeyLeft)
+	p.until(t, "web control keys and Command+Left", 5*time.Second, tt, func() bool {
+		k, _ := sent()
+		return slices.Equal(k, []string{"ctrl+d", "ctrl+l", "ctrl+a"})
+	})
 }
 
 func TestE2EHdtRemote(t *testing.T) {
