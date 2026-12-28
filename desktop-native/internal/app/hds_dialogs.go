@@ -353,6 +353,7 @@ func (a *App) hdsEnterSpace(host string, st *herdr.Store, pane string, agent her
 	}
 	if !chat || ws == nil {
 		if chat {
+			a.hdcNewChat(host, pane)
 			go st.StartAgentWithPerm(agent, pane, permMode)
 		}
 		a.hdsOpenNewPane(host, pane)

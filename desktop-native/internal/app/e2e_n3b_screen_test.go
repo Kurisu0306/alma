@@ -491,7 +491,9 @@ func TestE2EN3bPaneFocus(t *testing.T) {
 	// Another pane by the siblings' switch or a link: no focus.
 	e.cur = "p2"
 	e.a.navigate(herdr.PaneRoute("local", "p2"))
-	e.until(t, "the second pane", func() bool { return tt.HasText("Run the tests") })
+	// Wait for the transcript itself. The composer's inline suggestion
+	// isn't a separate text element and needn't be offered for focus to work.
+	e.until(t, "the second pane", func() bool { return tt.HasText("Add a test for the reset broadcast.") })
 	if on, _ := tt.TextInputActive(); on {
 		t.Fatal("opening a pane without a pick focused its composer")
 	}

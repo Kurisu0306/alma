@@ -129,6 +129,7 @@ func (a *App) hdcBranch(ps *hdcPaneSt, messageID, mode string) {
 					d.text, d.caret, d.focus = clean, utf8.RuneCountInString(clean), true
 				}
 			}
+			a.hdcNewChat(hostID, res.PaneID)
 			a.hdsOpenNewPane(hostID, res.PaneID)
 		})
 	}()

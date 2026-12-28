@@ -5,7 +5,51 @@ package app
 import (
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
+
+// A new agent chat can get its first snapshot before the agent has
+// started. The previous pane's Terminal preference must not take focus.
+func TestE2EHdcNewAgentStartsInChat(t *testing.T) {
+	e := hdcE2ESetup(t, false)
+	tt := e.tt
+	e.until(t, "the first pane", func() bool { return tt.HasText("Keep the ledger merge-only") })
+	hdcViewModeSet("terminal")
+	orig := hdcTestSelect
+	shell := true
+	hdcTestSelect = func(a *App) *hdcSel {
+		s := *orig(a)
+		if e.cur == "p2" && shell {
+			s.Pane.Agent, s.Pane.SessionAgent, s.Pane.SessionKind, s.Pane.SessionID = "", "", "", ""
+		}
+		return &s
+	}
+	e.cur = "p2"
+	e.a.hdsSeedFresh(&hdsCreating{host: "local", agent: "codex", lazy: true, store: &herdr.Store{}}, "p2", false)
+	tt.Frame()
+	check := func(stage string) {
+		t.Helper()
+		ps := e.a.hdcSt().panes["local:p2"]
+		if ps == nil || ps.shown != "chat" || e.a.hdt().screens["local|p2"] != nil {
+			t.Fatalf("%s: a new chat mounted its terminal", stage)
+		}
+	}
+	check("shell snapshot")
+	shell = false
+	e.idle(400 * time.Millisecond)
+	check("agent snapshot")
+	if hdcViewModeGet() != "terminal" {
+		t.Fatal("launch changed the preference for existing panes")
+	}
+	if err := tt.Click("Terminal"); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(400 * time.Millisecond)
+	if e.a.hdcSt().panes["local:p2"].shown != "screen" {
+		t.Fatal("explicit Terminal selection was ignored")
+	}
+}
 
 // A pane made here (a new tab, a new workspace) opens on its terminal while
 // its agent starts; once it is the agent's chat, the composer has the

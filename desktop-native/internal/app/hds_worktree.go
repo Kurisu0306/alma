@@ -424,6 +424,9 @@ func (cr *hdsCreating) paneSt(a *App, sel hdsSel) *hdcPaneSt {
 
 func (a *App) hdsSeedFresh(cr *hdsCreating, id string, worktree bool) {
 	artHdDockDrop(cr.host, id)
+	if herdr.AgentHasChat(string(cr.agent)) {
+		a.hdcNewChat(cr.host, id)
+	}
 	if cr.store.State().Snapshot.FindPane(id) != nil {
 		return
 	}

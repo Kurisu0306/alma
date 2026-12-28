@@ -112,6 +112,10 @@ type hdcPaneSt struct {
 	swarm     hdcSwarmSt // hdc_swarm.go
 	board     hdcBoardSt // bd_chatlink.go: the card the chat works on
 
+	// A freshly launched chat starts in Chat even if another pane was on
+	// Terminal. Its first snapshot can still describe the shell it replaced.
+	chatFirst     bool
+	launchUntil   time.Time
 	mode          string // "" (the default for the pane), "chat" or "screen"
 	menuOpen      bool
 	menuPres      presence
@@ -278,19 +282,39 @@ type hdcPaneSt struct {
 
 const maxHdcPanes = 48
 
-func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {
-	key := sel.HostID + ":" + sel.Pane.ID
+func (s *hdcState) paneForKey(key string) *hdcPaneSt {
 	ps := s.panes[key]
 	if ps == nil {
 		ps = &hdcPaneSt{key: key, following: true, atBottom: true, known: map[string]bool{}, arrivedAt: map[string]time.Time{},
 			open: map[string]bool{}, effects: map[string]*hdcEffect{}, modeFade: 1}
 		s.panes[key] = ps
 	}
-	ps.sel = sel
 	s.paneSeq++
 	ps.lastUsed = s.paneSeq
 	s.trimPanes(key)
 	return ps
+}
+
+func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {
+	ps := s.paneForKey(sel.HostID + ":" + sel.Pane.ID)
+	ps.sel = sel
+	return ps
+}
+
+func (a *App) hdcNewChat(host, id string) {
+	if id == "" {
+		return
+	}
+	ps := a.hdcSt().paneForKey(host + ":" + id)
+	ps.mode, ps.shown = "", ""
+	ps.chatFirst, ps.launchUntil = true, time.Now().Add(hdsFreshFor)
+}
+
+// Only bridge an empty shell snapshot for a known launch. If the agent
+// never appears, its terminal must still become available.
+func (ps *hdcPaneSt) waitingForAgent(p herdr.ChatPane) bool {
+	return ps != nil && p.Agent == "" && p.SessionID == "" && p.SessionAgent == "" &&
+		!p.Sleeping && p.Disconnected == nil && time.Now().Before(ps.launchUntil)
 }
 
 func (s *hdcState) trimPanes(keep string) {

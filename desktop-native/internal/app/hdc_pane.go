@@ -78,6 +78,9 @@ func hdcPaneEffectiveMode(sel *hdcSel, ps *hdcPaneSt, chatCapable bool) string {
 	if ps != nil && (ps.mode == "chat" || ps.mode == "screen") {
 		return ps.mode
 	}
+	if ps != nil && ps.chatFirst {
+		return "chat"
+	}
 	if hdcViewModeGet() == "terminal" {
 		return "screen"
 	}
@@ -94,7 +97,7 @@ func (a *App) hdcMainShowsScreen(sel *hdcSel) bool {
 	}
 	s := a.hdcSt()
 	ps := s.panes[sel.HostID+":"+sel.Pane.ID]
-	chatCapable := sel.Pane.OpensAsChat() || a.hdcRestartOf(sel).Running()
+	chatCapable := sel.Pane.OpensAsChat() || a.hdcRestartOf(sel).Running() || ps.waitingForAgent(sel.Pane)
 	if hdcPaneEffectiveMode(sel, ps, chatCapable) == "screen" {
 		return true
 	}
@@ -120,6 +123,7 @@ func (a *App) hdcSetPaneMode(sel *hdcSel, ps *hdcPaneSt, next string, persist bo
 	}
 	ps.mode = next
 	if persist {
+		ps.chatFirst = false
 		hdcViewModeSet(next)
 	}
 	if next == "screen" {
@@ -170,6 +174,12 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	// herdr forgets the session for a moment while a restart has the agent
 	// quit: stay on the chat through it.
 	chatCapable := pane.OpensAsChat() || restart.Running()
+	if pane.HasChat() {
+		ps.launchUntil = time.Time{}
+	} else if ps.waitingForAgent(pane) {
+		chatCapable = true
+		c.After(time.Until(ps.launchUntil) + time.Millisecond)
+	}
 	current := hdcPaneEffectiveMode(sel, ps, chatCapable)
 	if ps.shown == "" {
 		ps.shown = current

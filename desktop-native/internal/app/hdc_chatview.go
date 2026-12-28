@@ -210,6 +210,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 
 	agent := pane.AgentName()
 	phase := st.Phase
+	if phase.Kind == "unavailable" && phase.Code == "no_agent_session" && ps.waitingForAgent(pane) {
+		phase.Kind = "loading"
+	}
 	agentHasWorked := pane.AgentStatus == "working" || pane.AgentStatus == "done" || pane.AgentStatus == "blocked"
 	unavailable := ""
 	// Which pane and where the Mac looked, under the message (Codex).
