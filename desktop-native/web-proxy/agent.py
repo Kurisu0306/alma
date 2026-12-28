@@ -14,7 +14,7 @@ HOME = Path.home()
 HOMES = BASE / "codex/homes"
 MAGPIE = HOME / ".gemini/antigravity-cli/magpie-settings.json"
 DB = HOME / ".local/state/codex-sqlite/state_5.sqlite"
-ENTRIES = ("personal", "company-dev", "company-data")
+ENTRIES = ("personal", "company-dev")
 TAG = "--alma-entry="
 BYPASS = "--dangerously-bypass-approvals-and-sandbox"
 SKIP = "--dangerously-skip-permissions"
@@ -41,6 +41,8 @@ PREFIX = {
 ROUTES = Path(__file__).with_name("routes.local.json")
 SETTINGS = json.loads(ROUTES.read_text()) if ROUTES.exists() else {}
 HOSTS = SETTINGS.get("hosts", {})
+# Recognize old data panes so a permission change cannot replay their
+# provider arguments as Personal. ENTRIES rejects their tag on launch.
 for entry, retries in [("company-dev", 12), ("company-data", 50)]:
     host = HOSTS.get(entry, entry + ".invalid")
     if not re.fullmatch(r"[a-zA-Z0-9.-]+", host):
@@ -192,6 +194,8 @@ def command(name, args, account=""):
     if args.count(SKIP) > 1:
         args = [SKIP] + [a for a in args if a != SKIP]
     if magpie:
+        if any(model.startswith("magpie/" + group + "/") for group in SETTINGS.get("excludedModelGroups", [])):
+            raise ValueError("Unavailable Alma model group")
         if settings and settings != str(MAGPIE):
             raise ValueError("Conflicting Magpie settings")
         # Magpie supplies the connection and its current settings on every launch.

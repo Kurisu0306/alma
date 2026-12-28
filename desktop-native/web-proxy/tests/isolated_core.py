@@ -268,10 +268,9 @@ def run(root):
         colors = (root / "display.bin").read_bytes()
         assert b"]10;rgb:2020/2121/2424" in colors and b"]11;rgb:ffff/ffff/ffff" in colors, colors
         print("Local terminal OSC 10/11 light palette OK", flush=True)
-        for e in ("company-dev", "company-data"):
-            launch("codex", accounts[e], args=["-m", "gpt-example", "-c", "model_reasoning_effort=high"])
-            assert last().startswith(e + " ") and "-m gpt-example -c model_reasoning_effort=high" in last(), last()
-        print("Default Personal, both company routes OK", flush=True)
+        launch("codex", accounts["company-dev"], args=["-m", "gpt-example", "-c", "model_reasoning_effort=high"])
+        assert last().startswith("company-dev ") and "-m gpt-example -c model_reasoning_effort=high" in last(), last()
+        print("Default Personal and Company Dev routes OK", flush=True)
         for model, entry in [("magpie/example/model:xhigh", "magpie"), ("gemini-example", "native")]:
             pane = launch("agy", args=["--model", model])
             assert last().startswith(entry + " "), last()

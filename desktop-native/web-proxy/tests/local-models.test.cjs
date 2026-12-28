@@ -6,7 +6,7 @@ const os = require('node:os')
 const path = require('node:path')
 const {addAgyModels,fillAccountModels} = require('../local-models.cjs')
 
-test('company pickers match opaque IDs to exact registered homes and keep only their GPT models',async t=>{
+test('only Company Dev may use the fallback, even with a stale data mapping',async t=>{
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'alma-accounts-'))
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
   const groups = {'company-dev':'dev','company-data':'data'}
@@ -28,7 +28,7 @@ test('company pickers match opaque IDs to exact registered homes and keep only t
   }
   const expected = id=>[{id,label:id,efforts:['high','xhigh']}]
   assert.deepEqual(await pick('account=opaque0'),expected('gpt-one'))
-  assert.deepEqual(await pick('account=opaque1'),expected('gpt-two'))
+  assert.deepEqual(await pick('account=opaque1'),[])
   assert.deepEqual(await pick('account=opaque0',{models:[{id:'upstream'}]}),[{id:'upstream'}])
   assert.deepEqual(await pick('account=opaque0',{models:[],loading:true}),[])
   for (const q of ['','account=opaque2','account=opaque3','account=unknown','account=opaque0&account=opaque1',
@@ -39,9 +39,9 @@ test('company pickers match opaque IDs to exact registered homes and keep only t
 
 test('Magpie exposes its custom effort IDs without changing the native agy default',()=>{
   const base='magpie/example/gemini-4-neon'
-  const info={models:[{id:'native'}],current:{model:'native'}}
-  const customModels = Object.fromEntries([base,base+':high',base+':xhigh',base+':unknown','magpie/bad id','other'].map(id=>[id,{private:true}]))
-  addAgyModels(info,{customModelsConfig:{customModels}})
+  const info={models:[{id:'native'},{id:'magpie/reserved/old'}],current:{model:'native'}}
+  const customModels = Object.fromEntries([base,base+':high',base+':xhigh',base+':unknown','magpie/reserved/model:high','magpie/bad id','other'].map(id=>[id,{private:true}]))
+  addAgyModels(info,{customModelsConfig:{customModels}},['reserved'])
   assert.deepEqual(info.current,{model:'native'})
   assert.deepEqual(info.models,[{id:'native'},{id:base,label:'Magpie · example/gemini-4-neon'},
     {id:base+':high',label:'Magpie · example/gemini-4-neon (high)'},

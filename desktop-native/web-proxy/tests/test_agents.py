@@ -171,6 +171,17 @@ class Routing(unittest.TestCase):
                 )
                 self.assertNotIn("--yolo", result)
 
+    def test_data_is_not_an_alma_launcher(self):
+        self.assertRaises(ValueError, agent.command, "codex", [], str(agent.HOMES / "company-data"))
+        old = ["codex", *agent.PREFIX["company-data"], "resume", ID]
+        view = agent.normalize("codex", old, ID, lambda _: True)
+        self.assertEqual(view[1], agent.TAG + "company-data.inherit")
+        self.assertRaises(ValueError, agent.command, "codex", view[1:])
+        with patch.dict(agent.SETTINGS, {"excludedModelGroups": ["reserved"]}):
+            for args in [["--model", "magpie/reserved/model"], ["--model=magpie/reserved/model:high"]]:
+                self.assertRaises(ValueError, agent.command, "agy", args)
+            self.assertEqual(agent.command("agy", ["--model", "magpie/reserved-dev/model"])[1:3], ["agy", "run"])
+
     def test_agy(self):
         mag = ["agy", "--settings", str(agent.MAGPIE), "--model", "magpie/demo:high", agent.SKIP]
         view = agent.normalize("agy", mag, "")

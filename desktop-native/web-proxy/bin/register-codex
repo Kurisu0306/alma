@@ -16,7 +16,7 @@ def accounts():
 
 
 if __name__ == "__main__":
-    entries = [("personal", "Personal"), ("company-dev", "Company Dev"), ("company-data", "Company Data")]
+    entries = [("personal", "Personal"), ("company-dev", "Company Dev")]
     known = accounts()
     for entry, title in entries:
         folder = (root / entry).resolve(strict=True)

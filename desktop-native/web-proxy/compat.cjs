@@ -105,7 +105,8 @@ async function live(active) {
     test('bridge',async()=> (await get('/api/herdr/migrate')).core === 'running'),
     test('accounts',async()=> {
       const {accounts} = await get('/api/herdr/accounts')
-      const results=await Promise.all(['personal','company-dev','company-data'].map(async name=>{
+      if (accounts.some(a=>a.agent==='codex' && a.dir?.endsWith('/company-data'))) return false
+      const results=await Promise.all(['personal','company-dev'].map(async name=>{
         const account=accounts.find(a=>a.agent==='codex' && a.dir?.endsWith('/'+name))
         if (!account?.id) return false
         const query=new URLSearchParams({agent:'codex',account:account.id,fast:'1'})
@@ -134,7 +135,8 @@ async function live(active) {
     }),
     test('magpie',async()=> {
       const {data} = await get('/api/models')
-      return (options.modelGroups || []).every(id=>data.some(m=>m.providerId === 'magpie' && m.id.startsWith(id+'/')))
+      const hasGroup = id=>data.some(m=>m.providerId === 'magpie' && m.id.startsWith(id+'/'))
+      return (options.modelGroups || []).every(hasGroup) && !(options.excludedModelGroups || []).some(hasGroup)
     })
   ])
   return checks

@@ -25,10 +25,10 @@ async function fillAccountModels(info,query,groups=options.codexProviders,read=g
   const account = accounts.find(a=>a.id===query.get('account') && a.agent==='codex' && a.signed_in)
   if (!account?.dir) return
   const dir = fs.realpathSync(account.dir)
-  const entry = ['company-dev','company-data'].find(name=>
-    groups[name] && fs.existsSync(path.join(root,name)) && fs.realpathSync(path.join(root,name))===dir)
-  if (!entry || !/^[\w.-]+$/.test(groups[entry])) return
-  const prefix = groups[entry]+'/'
+  const dev = path.join(root,'company-dev')
+  const group = groups['company-dev']
+  if (!group || !/^[\w.-]+$/.test(group) || !fs.existsSync(dev) || fs.realpathSync(dev)!==dir) return
+  const prefix = group+'/'
   const {data} = await read('/api/models')
   // The launcher already selects the endpoint. Pass bare GPT IDs, never a
   // provider path or a Gemini model from the same group.
@@ -41,10 +41,12 @@ async function fillAccountModels(info,query,groups=options.codexProviders,read=g
   info.models = codexModels({models})
 }
 
-function addAgyModels(info,cfg) {
+function addAgyModels(info,cfg,excluded=options.excludedModelGroups || []) {
+  const blocked = id=>excluded.some(group=>id.startsWith('magpie/'+group+'/'))
+  info.models = info.models.filter(m=>!blocked(m.id))
   const known = new Set(info.models.map(m=>m.id))
   for (const id of Object.keys(cfg.customModelsConfig.customModels)) {
-    if (!/^magpie\/[a-zA-Z0-9_.:/-]+$/.test(id) || known.has(id)) continue
+    if (!/^magpie\/[a-zA-Z0-9_.:/-]+$/.test(id) || known.has(id) || blocked(id)) continue
     const match = /:(none|low|medium|high|xhigh|max)$/.exec(id)
     if (id.includes(':') && !match && id!==cfg.model) continue
     const base = match ? id.slice(0,match.index) : id
