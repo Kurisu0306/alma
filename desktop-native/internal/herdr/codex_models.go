@@ -21,6 +21,7 @@ type AgentModelOption struct {
 	Efforts                       []string
 	HasEfforts                    bool
 	DefaultEffort                 string
+	launchByEffort                map[string]string
 }
 
 // Name is the label, else the ID.
@@ -211,6 +212,9 @@ func (l AgentLaunch) Args(model, effort string) []string {
 		for _, a := range tpl {
 			out = append(out, strings.ReplaceAll(a, key, v))
 		}
+	}
+	if m := l.Model(model); m != nil && m.launchByEffort[effort] != "" {
+		model, effort = m.launchByEffort[effort], ""
 	}
 	if model != "" && len(l.ModelArgs) > 0 && ValidLaunchModel(model) {
 		fill(l.ModelArgs, "{model}", model)

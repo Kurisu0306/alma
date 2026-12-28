@@ -6,7 +6,7 @@ const path = require('node:path')
 const {spawnSync,execFile} = require('node:child_process')
 const {createHash} = require('node:crypto')
 const {builds,assetHash,pickerPage} = require('./workspace-picker.cjs')
-const {fillDefaultCodexModels} = require('./codex-models.cjs')
+const {addLocalModels,options} = require('./local-models.cjs')
 const upgrades = require('./upgrade-report.cjs')
 const state = require('node:os').homedir()+'/.local/state/alma-web'
 const report = state + '/compat.json'
@@ -110,32 +110,31 @@ async function live(active) {
         if (!account?.id) return false
         const query=new URLSearchParams({agent:'codex',account:account.id,fast:'1'})
         const info=await get('/api/herdr/models?'+query)
-        // Company launchers can have no enumerated models. Leave the choice
-        // to the CLI in that case, even when the personal cache is populated.
+        await addLocalModels(info,'codex',query)
         const models=info.models
-        fillDefaultCodexModels(info,query)
-        return Array.isArray(models) && models===info.models &&
+        return account.signed_in && Array.isArray(models) && models.length>0 &&
           info.launch?.effort?.includes('model_reasoning_effort={effort}') &&
           models.every(m=>m.id && (m.efforts == null || Array.isArray(m.efforts)))
       }))
       return results.every(Boolean)
     }),
     test('agy',async()=> {
-      const info = await get('/api/herdr/models?agent=agy&fast=1')
-      return Array.isArray(info.models) && info.launch?.model?.includes('{model}') &&
+      const info = await get('/api/herdr/models?agent=agy')
+      if (!Array.isArray(info.models) || !info.models.length) return false
+      if (options.requiredAgyModels?.length) await addLocalModels(info,'agy',new URLSearchParams())
+      return (options.requiredAgyModels || []).every(id=>info.models.some(m=>m.id===id)) &&
+        info.launch?.model?.includes('{model}') &&
         ['ask','bypass'].includes(info.defaultPermissionMode)
     }),
     test('effort',async()=> {
       const info = await get('/api/herdr/models?agent=codex&fast=1')
       if (!Array.isArray(info.models) || !info.launch?.effort?.includes('model_reasoning_effort={effort}')) return false
-      fillDefaultCodexModels(info,new URLSearchParams())
+      await addLocalModels(info,'codex',new URLSearchParams())
       return info.models.some(m=>m.efforts?.length) && info.models.every(m=>m.id && (m.efforts == null || Array.isArray(m.efforts)))
     }),
     test('magpie',async()=> {
       const {data} = await get('/api/models')
-      const file = __dirname+'/routes.local.json'
-      const groups = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,'utf8')).modelGroups : null
-      return (groups || []).every(id=>data.some(m=>m.providerId === 'magpie' && m.id.startsWith(id+'/')))
+      return (options.modelGroups || []).every(id=>data.some(m=>m.providerId === 'magpie' && m.id.startsWith(id+'/')))
     })
   ])
   return checks

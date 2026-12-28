@@ -117,3 +117,31 @@ func TestAgyLaunchModels(t *testing.T) {
 		t.Errorf("cold preview: %+v", cold)
 	}
 }
+
+func TestAgyMagpieEffortIDs(t *testing.T) {
+	const base = "magpie/example/gemini-4-neon"
+	raw := AgentLaunch{
+		ModelArgs: []string{"--model", "{model}"}, EffortArgs: []string{"--effort", "{effort}"},
+		Models: []AgentModelOption{
+			{ID: base + ":high", Label: "Magpie · example/gemini-4-neon (high)"},
+			{ID: base, Label: "Magpie · example/gemini-4-neon"},
+			{ID: base + ":xhigh", Label: "Magpie · example/gemini-4-neon (xhigh)"},
+			{ID: "gemini-4-neon-high", Label: "Gemini Neon (High)"},
+		},
+	}
+	l := AgyLaunchModels(raw)
+	if len(l.Models) != 2 || !slices.Equal(l.EffortsFor(base), []string{"high", "xhigh"}) {
+		t.Fatal(l.Models)
+	}
+	for choice, want := range map[string]string{"high": base + ":high", "xhigh": base + ":xhigh", "low": base, "": base} {
+		if got := l.Args(base, choice); !slices.Equal(got, []string{"--model", want}) {
+			t.Errorf("choice %s: %v", choice, got)
+		}
+	}
+	if got := l.Args("gemini-4-neon", "high"); !slices.Equal(got, []string{"--model", "gemini-4-neon", "--effort", "high"}) {
+		t.Fatal(got)
+	}
+	if id, lv := AgySplitModel(base + ":high"); id != base || lv != "high" {
+		t.Fatal(id, lv)
+	}
+}

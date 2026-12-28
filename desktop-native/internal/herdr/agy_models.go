@@ -26,6 +26,12 @@ var agyAllEfforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
 // and thinking level ("gemini-4-neon-xhigh" → "gemini-4-neon", "xhigh";
 // "Gemini 4 Neon (XHigh)" → "Gemini 4 Neon", "xhigh").
 func AgySplitModel(raw string) (base, level string) {
+	if strings.HasPrefix(raw, "magpie/") {
+		if id, lv, ok := strings.Cut(raw, ":"); ok && slices.Contains(agyAllEfforts, lv) {
+			return id, lv
+		}
+		return raw, ""
+	}
 	if g := reAgyLabelLevel.FindStringSubmatch(raw); g != nil && slices.Contains(agyAllEfforts, strings.ToLower(g[2])) {
 		return strings.TrimSpace(g[1]), strings.ToLower(g[2])
 	}
@@ -40,6 +46,13 @@ func AgySplitModel(raw string) (base, level string) {
 // agyModelLevel splits a listed model into its name and level: the label's
 // "(High)", else the id's "-high"; level "" for a model with none.
 func agyModelLevel(m AgentModelOption) (name, level string) {
+	if strings.HasPrefix(m.ID, "magpie/") {
+		base, lv := AgySplitModel(m.ID)
+		if m.Label == "" {
+			return base, lv
+		}
+		return strings.TrimSuffix(m.Label, " ("+lv+")"), lv
+	}
 	if g := reAgyLabelLevel.FindStringSubmatch(m.Label); g != nil && slices.Contains(agyAllEfforts, strings.ToLower(g[2])) {
 		name, level = g[1], strings.ToLower(g[2])
 	} else if m.Label != "" {
@@ -61,6 +74,10 @@ func agyModelLevel(m AgentModelOption) (name, level string) {
 
 // agyBaseID is the id with its level cut off.
 func agyBaseID(id string) string {
+	if strings.HasPrefix(id, "magpie/") {
+		base, _ := AgySplitModel(id)
+		return base
+	}
 	if g := reAgyIDLevel.FindStringSubmatch(id); g != nil && slices.Contains(agyAllEfforts, g[2]) {
 		return g[1]
 	}
@@ -171,6 +188,11 @@ func AgyLaunchModels(l AgentLaunch) AgentLaunch {
 			id = g.base
 		}
 		o := AgentModelOption{ID: id, Label: g.name, HasEfforts: true}
+		// Magpie registers separate custom models for each thinking level.
+		// Send exactly the advertised ID instead of a native --effort flag.
+		if strings.HasPrefix(id, "magpie/") {
+			o.launchByEffort = g.ids
+		}
 		for _, lv := range agyAllEfforts {
 			if _, ok := g.ids[lv]; ok {
 				o.Efforts = append(o.Efforts, lv)

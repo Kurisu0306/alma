@@ -5,7 +5,8 @@ const {ttlSeconds, openSessions} = require('./sessions.cjs')
 const {cachedImage,linkedImage} = require('./chat-images.cjs')
 const {serveOutput} = require('./output-files.cjs')
 const outputLinks = require('./output-links.cjs')
-const {fillDefaultCodexModels,codexSessionModel} = require('./codex-models.cjs')
+const {addLocalModels,options} = require('./local-models.cjs')
+const {codexSessionModel} = require('./codex-models.cjs')
 const {pickerPage,assetHash} = require('./workspace-picker.cjs')
 const {quotaMode,quotaService} = require('./quota-refresh.cjs')
 const getQuota = quotaService()
@@ -15,8 +16,6 @@ process.umask(0o077)
 const proxy = require(require.resolve('http-proxy',{paths:[__dirname,'/usr/lib/code-server']})).createProxyServer({
   target: 'http://127.0.0.1:23001', changeOrigin: true, ws: true
 })
-const localConfig=__dirname+'/routes.local.json'
-const options=fs.existsSync(localConfig)?JSON.parse(fs.readFileSync(localConfig,'utf8')):{}
 const base = new URL(fs.readFileSync(__dirname + '/url','utf8').trim())
 const script = name=>fs.readFileSync(__dirname+'/'+name,'utf8')
 const shim = ['window.almaWebOutputs=('+script('output-client.js')+')(('+outputLinks+')())',
@@ -51,32 +50,19 @@ function prepare(req) {
   req.headers.host = '127.0.0.1:23001'
   req.headers.origin = 'http://127.0.0.1:23001'
 }
-// Keep upstream catalogues and per-account defaults intact.
-function addLocalModels(info,agent,query) {
-  if(agent==='codex') return fillDefaultCodexModels(info,query)
-  const cfg=JSON.parse(fs.readFileSync(require('node:os').homedir()+'/.gemini/antigravity-cli/magpie-settings.json','utf8'))
-  const known=new Set(info.models.map(m=>m.id))
-  for(const id of Object.keys(cfg.customModelsConfig.customModels)) {
-    if(!/^magpie\/[a-zA-Z0-9_.:/-]+$/.test(id) || known.has(id)) continue
-    if(id.includes(':') && id!==cfg.model) continue
-    info.models.push({id,label:'Magpie · '+id.slice(7)})
-  }
-  // A stale Magpie selection in agy's global file must not change the native default.
-  if(info.current?.model?.startsWith('magpie/')) delete info.current.model
-}
 function agentModels(req,res,agent,query) {
   http.get('http://127.0.0.1:23001'+req.url, up => {
     let body=''
     up.setEncoding('utf8')
     up.on('data', chunk => {body+=chunk})
     up.on('error',()=>res.destroy())
-    up.on('end',()=>{
+    up.on('end',async()=>{
       if(up.statusCode===200) {
         try {
           const info=JSON.parse(body)
           // Local Antigravity only. An explicit Ask selection still reaches Alma unchanged.
           if (agent === 'agy' && options.defaultAgyBypass===true) info.defaultPermissionMode = 'bypass'
-          try { addLocalModels(info,agent,query) } catch { /* Local model caches are optional. */ }
+          try { await addLocalModels(info,agent,query) } catch { /* Local model caches are optional. */ }
           body=JSON.stringify(info)
         } catch { /* Fall back to the upstream response if a local cache is unavailable. */ }
       }
