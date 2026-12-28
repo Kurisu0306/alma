@@ -500,10 +500,19 @@ func (s *ChatStore) loadLatest(ctx context.Context) bool {
 // record leaves the server's 2 MiB tail it sends both fields as null, even
 // while new token counts arrive. Keep only the pair, for this rollout alone.
 // A named model with no effort is authoritative (the default level).
-func keepCodexModel(next, previous *AgentSettings) {
-	if next != nil && previous != nil && next.Model == "" && next.Effort == "" {
+func keepCodexModel(next, previous *AgentSettings) *AgentSettings {
+	if previous == nil || (previous.Model == "" && previous.Effort == "") {
+		return next
+	}
+	if next == nil {
+		// A large tool result can also push token_count out of the tail.
+		// Never carry over the old token count, branch or permissions.
+		next = &AgentSettings{}
+	}
+	if next.Model == "" && next.Effort == "" {
 		next.Model, next.Effort = previous.Model, previous.Effort
 	}
+	return next
 }
 
 func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
@@ -604,7 +613,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 			s.mustReplace = true
 		}
 		if file != "" && file == s.codexRollout && !s.mustReplace && session == s.sessionID && page.End >= s.end {
-			keepCodexModel(settings, st.Settings)
+			settings = keepCodexModel(settings, st.Settings)
 		}
 		s.codexRollout = file
 		if session != "" {
@@ -763,7 +772,7 @@ func (s *ChatStore) follow(ctx context.Context) followResult {
 				}
 				s.missSince = time.Time{}
 				if s.codexRollout != "" {
-					keepCodexModel(st2, st.Settings)
+					st2 = keepCodexModel(st2, st.Settings)
 				}
 				st.Settings = st2
 			})

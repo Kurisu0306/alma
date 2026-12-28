@@ -81,7 +81,9 @@ func TestE2EHdcCodexFollowUp(t *testing.T) {
 		}
 	})
 	tt.Frame()
-	e.until(t, "the question and reply action", func() bool { return tt.HasText("Which color?") && tt.HasText("Green") && tt.HasText("2 questions") })
+	e.until(t, "the question and reply action", func() bool {
+		return tt.HasText("Which color?") && tt.HasText("Green") && tt.HasText("2 questions") && tt.HasText("Stop")
+	})
 	if stage.Load() != 0 {
 		t.Fatal("opening chat moved terminal focus")
 	}
@@ -98,7 +100,7 @@ func TestE2EHdcCodexFollowUp(t *testing.T) {
 		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	}
 	click("Reply")
-	e.until(t, "the open queue", func() bool { return tt.HasText("Other") })
+	e.until(t, "the open queue", func() bool { return tt.HasText("Other") && tt.HasText("Stop") })
 	click("Green")
 	e.until(t, "the second question", func() bool { return tt.HasText("Type your answer") })
 	click("Type your answer")

@@ -122,7 +122,9 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 	if bar != "" {
 		ps.barShown = bar
 	}
-	if bar != "working" {
+	// Codex continues the turn while its separate follow-up queue is open.
+	withWorking := bar == "prompt" && ps.codexFollowUp && showsWorking
+	if bar != "working" && !withWorking {
 		ps.barSince = time.Time{}
 	} else if ps.barSince.IsZero() {
 		ps.barSince = time.Now()
@@ -149,6 +151,10 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 				a.hdcSnoozedBar(c.Key("snoozed"), p, s, ps)
 			case shown == "prompt":
 				a.hdcPromptBanner(c.Key("prompt"), p, ps, func() { ps.focusComposer = true })
+				if !withWorking || ps.prompt.ghost {
+					return
+				}
+				fallthrough
 			case shown == "working":
 				// AnimatePresence: the card pops in, and out in the flow
 				// for 0.2s, with the list it showed last.

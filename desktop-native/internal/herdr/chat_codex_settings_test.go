@@ -32,6 +32,8 @@ func TestChatCodexSettingsLongTurn(t *testing.T) {
 			settings = `{"model":"one","effort":"xhigh","contextTokens":800}`
 		case 2:
 			settings = `{"model":"two","effort":null}`
+		case 3:
+			settings = "null"
 		case 4:
 			id = "other"
 		}
@@ -57,7 +59,7 @@ func TestChatCodexSettingsLongTurn(t *testing.T) {
 		if !s.loadLatest(ctx) {
 			t.Fatal("reload")
 		}
-		if st := s.State().Settings; st == nil || st.Model != want.model || st.Effort != want.effort {
+		if st := s.State().Settings; st == nil || st.Model != want.model || st.Effort != want.effort || (i == 2 && st.ContextTokens != 0) {
 			t.Fatalf("reload %d: %+v, want %+v", i+1, st, want)
 		}
 	}

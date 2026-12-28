@@ -309,7 +309,7 @@ test('only a cold local Codex page with missing model information asks the gatew
     return Response.json({model:'example',effort:'xhigh'})
   }})
   const feed=async(params={},settings={},file='/sessions/rollout-date-'+session+'.jsonl')=>{
-    const resp=await c.chat(Response.json({session_id:session,file,settings:{model:null,effort:null,contextTokens:169530,...settings},page:{end:3000000,items:[]}}),
+    const resp=await c.chat(Response.json({session_id:session,file,settings:settings===null?null:{model:null,effort:null,contextTokens:169530,...settings},page:{end:3000000,items:[]}}),
       new URLSearchParams({pane:'hc:t7',limit:'60',...params}))
     return (await resp.json()).settings
   }
@@ -318,7 +318,8 @@ test('only a cold local Codex page with missing model information asks the gatew
     assert.equal((await feed(q)).model,null)
   assert.equal((await feed({}, {}, '/session/other.jsonl')).model,null)
   assert.equal((await feed({},{model:'new'})).model,'new')
-  assert.equal(calls,1)
+  assert.deepEqual(await feed({},null),{model:'example',effort:'xhigh'})
+  assert.equal(calls,2)
 })
 
 test('a delayed Codex lookup cannot populate a replacement session or block its outputs',async()=>{

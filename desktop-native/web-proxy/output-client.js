@@ -173,7 +173,7 @@ function outputClient(links) {
   // rollout can need the local thread index before its first settings frame.
   async function restoreCodexModel(data,pane) {
     const {settings,file,session_id:id}=data
-    if (!read || !settings || settings.model || settings.effort || !id || !(data.page?.end>2*1024*1024) ||
+    if (!read || (settings!=null && (typeof settings!=='object' || Array.isArray(settings))) || settings?.model || settings?.effort || !id || !(data.page?.end>2*1024*1024) ||
         typeof file!=='string' || !file.includes('/rollout-') || !file.endsWith('-'+id+'.jsonl')) return false
     try {
       const url=new URL('codex-model',base)
@@ -183,8 +183,7 @@ function outputClient(links) {
       if (!r.ok) return false
       const pair=await r.json()
       if (!pair?.model) return false
-      settings.model=pair.model
-      settings.effort=pair.effort
+      data.settings={...settings,model:pair.model,effort:pair.effort}
       return true
     } catch { return false }
   }

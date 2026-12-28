@@ -27,6 +27,14 @@ func TestCodexFollowUp(t *testing.T) {
 	if p := CodexFollowUp(queue + "  ↳ > queued\n    …\n  Why?\n  Type your answer" + footer); p == nil || *p.Question != "Why?" || !p.IsFreeText(0) || p.Cursor != 0 {
 		t.Fatalf("free input: %+v", p)
 	}
+	for _, wrap := range []string{"^]", "main prompt", "shift+→"} {
+		screen := strings.Replace(open, queue, queue+"  ↳ short\n  ↳ more\n    …\n", 1)
+		screen = strings.Replace(screen, wrap, "\n  "+wrap, 1)
+		p := CodexFollowUp("\x1b[1m" + screen + "\x1b[0m")
+		if p == nil || p.Header == nil || *p.Header != "1 of 2" || *p.Question != "要换行的问题？" {
+			t.Fatalf("wrapped at %s: %+v", wrap, p)
+		}
+	}
 	for _, screen := range []string{
 		"? Where?\n  • Here\n  • There\n› Ask Codex to do anything",
 		queue + "  ↳ queued\n    shift+← edit last queued message",

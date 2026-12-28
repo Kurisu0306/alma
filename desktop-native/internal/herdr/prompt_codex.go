@@ -16,6 +16,9 @@ var (
 // which questions remain nor whether the turn has already closed the queue.
 // A collapsed queue has no options: Shift+Left opens it without answering.
 func CodexFollowUp(plain string) *PendingPrompt {
+	if strings.IndexByte(plain, 0x1b) >= 0 {
+		plain = PromptStripAnsi(plain)
+	}
 	const marker = "• Queued follow-up inputs"
 	if !strings.Contains(plain, marker) {
 		return nil
@@ -61,19 +64,22 @@ func CodexFollowUp(plain string) *PendingPrompt {
 		return nil
 	}
 	end := len(body) - 1
-	for end > 0 && strings.HasPrefix(body[end], "shift+") {
+	// Only join the short navigation footer. The terminal can wrap at
+	// any word boundary, including before "^]" or "main prompt".
+	for end > 0 && len(body)-end < 6 && !strings.HasPrefix(body[end], "enter ") && body[end] != "enter" {
 		end--
 	}
 	hint := strings.Join(strings.Fields(strings.Join(body[end:], " ")), " ")
-	if !strings.HasPrefix(hint, "enter submit ^] skip shift+→ ") {
+	const footer = "enter submit ^] skip shift+→ main prompt"
+	if hint != footer && hint != footer+" shift+← next question" {
 		return nil
 	}
 	body = body[:end]
 	// A queued message can stand above the current question.
-	for i, line := range body {
-		if line == "…" && strings.HasPrefix(body[0], "↳") {
-			body = body[i+1:]
-			break
+	for len(body) > 0 && strings.HasPrefix(body[0], "↳") {
+		body = body[1:]
+		if len(body) > 0 && body[0] == "…" {
+			body = body[1:]
 		}
 	}
 	if len(body) < 2 {
