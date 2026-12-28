@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -18,6 +19,9 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
 	tap := ps.screenTap(sel.Backend, pane.ID)
+	if pane.Agent != "codex" {
+		ps.codexFollowUp = false
+	}
 	if pane.AgentStatus != "blocked" {
 		ps.refused = false
 	}
@@ -77,19 +81,20 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 		sub := tap.join(hdcScreenAskPoll)
 		defer sub.leave()
 		for ctx.Err() == nil {
-			ask := false
+			ask, followUp := false, false
 			read, ok := sub.next(ctx)
 			if !ok {
 				return
 			}
 			if screen, err := read.screen, read.err; err == nil {
-				ask = hdcScreenAsks(screen)
+				followUp = pane.Agent == "codex" && herdr.CodexFollowUp(screen) != nil
+				ask = followUp || hdcScreenAsks(screen)
 			} else if ctx.Err() != nil {
 				return
 			}
 			a.updateIf(func() bool { // a redraw only when the answer changed
-				if ctx.Err() == nil && ps.screenAsk != ask {
-					ps.screenAsk = ask
+				if ctx.Err() == nil && (ps.screenAsk != ask || ps.codexFollowUp != followUp) {
+					ps.screenAsk, ps.codexFollowUp = ask, followUp
 					return true
 				}
 				return false
@@ -192,6 +197,35 @@ func (a *App) hdcPromptEsc(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
 			if ok && (cur == nil || !herdr.IsSameAsk(cur, seen)) {
 				return
 			}
+		}
+	}()
+}
+
+// Open the queue only on request: moving focus in a shared terminal while
+// someone else types could turn their next message into an answer.
+func (a *App) hdcOpenCodexQueue(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
+	gen, sel := ps.prompt.gen, ps.sel
+	ps.prompt.submitting = true
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 8*time.Second)
+		defer cancel()
+		defer a.update(func() {
+			if ps.prompt.gen == gen {
+				ps.prompt.submitting = false
+			}
+		})
+		if a.hdcPromptConfirm(ctx, ps, gen, seen) == nil {
+			return
+		}
+		// Shift+Left is one terminal escape sequence. It never submits.
+		if err := sel.Backend.SendText(ctx, sel.Pane.ID, "\x1b[1;2D"); err != nil {
+			a.update(func() {
+				a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
+			})
+			return
+		}
+		if hdcSleep(ctx, 150*time.Millisecond) {
+			a.hdcPromptReread(ctx, ps, gen)
 		}
 	}()
 }

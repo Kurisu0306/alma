@@ -26,6 +26,12 @@ func PendingCalls(items []ChatItem) []ToolCall {
 	return out
 }
 
+// IsQuestionCall reports a blocking call with structured questions.
+// Codex's request_user_input_async completes before the user answers.
+func IsQuestionCall(name string) bool {
+	return name == "AskUserQuestion" || name == "ask_user_question" || name == "request_user_input"
+}
+
 // AlignPrompt is p in the words of the calls it waits on; p itself is
 // left as it was. nil stays nil.
 func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
@@ -38,7 +44,7 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 		call := calls[k]
 		// agy's ask_question too (ask_user_question): its long choices wrap
 		// on screen and read cut short (X: @blankrezzz).
-		if call.Name != "AskUserQuestion" && call.Name != "ask_user_question" {
+		if !IsQuestionCall(call.Name) {
 			continue
 		}
 		questions, _ := call.Input["questions"].([]any)
@@ -57,7 +63,13 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 					score++
 				}
 			}
-			if score >= max(1, (len(labels)+1)/2) && score > bestScore {
+			if score < max(1, (len(labels)+1)/2) {
+				continue
+			}
+			// Several questions can have identical choices (Yes/No).
+			// Prefer the title on screen when the labels alone tie.
+			title, _ := q["question"].(string)
+			if score > bestScore || (score == bestScore && p.Question != nil && title != "" && alignFlat(*p.Question) == alignFlat(title)) {
 				best, bestScore = q, score
 			}
 		}
@@ -239,7 +251,7 @@ func alignOwnColumn(label string) string {
 func PromptFromCall(calls []ToolCall, screen string) *PendingPrompt {
 	var call *ToolCall
 	for k := len(calls) - 1; k >= 0; k-- {
-		if calls[k].Name == "AskUserQuestion" || calls[k].Name == "ask_user_question" {
+		if IsQuestionCall(calls[k].Name) {
 			call = &calls[k]
 			break
 		}
@@ -266,7 +278,7 @@ func PromptFromCall(calls []ToolCall, screen string) *PendingPrompt {
 		return nil
 	}
 	multi, _ := q["multiSelect"].(bool)
-	out := &PendingPrompt{Question: &question, Cursor: -1, Cancel: true, FromCall: true}
+	out := &PendingPrompt{Question: &question, Cursor: -1, Cancel: call.Name != "request_user_input", FromCall: true}
 	choices, _ := q["options"].([]any)
 	for i, raw := range choices {
 		o := PromptOption{Number: chatItoa(i + 1)}
@@ -311,9 +323,13 @@ func PromptShown(p *PendingPrompt, screen string) bool {
 }
 
 // PromptIndex is the row of seen's option i in now, the screen's prompt, when
-// seen was built from the call: the same words, Claude Code's rows trimmed.
+// seen was built from the call. A row missing on re-read returns -1:
+// never send the answer to a different choice at the old index.
 func PromptIndex(i int, seen, now *PendingPrompt) int {
 	if !seen.FromCall || now.FromCall {
+		if i >= len(now.Options) || seen.Options[i].Number != now.Options[i].Number {
+			return -1
+		}
 		return i
 	}
 	label := seen.Options[i].Label
@@ -322,11 +338,13 @@ func PromptIndex(i int, seen, now *PendingPrompt) int {
 			return k
 		}
 	}
-	trimmed := strings.TrimRight(label, ".")
-	for k, o := range now.Options {
-		if strings.HasPrefix(o.Label, trimmed) {
-			return k
+	if strings.HasPrefix(label, "Type something") || strings.HasPrefix(label, "Chat about this") {
+		trimmed := strings.TrimRight(label, ".")
+		for k, o := range now.Options {
+			if strings.HasPrefix(o.Label, trimmed) {
+				return k
+			}
 		}
 	}
-	return i
+	return -1
 }

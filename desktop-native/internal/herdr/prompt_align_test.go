@@ -233,3 +233,19 @@ func TestPromptFromCallKinds(t *testing.T) {
 		t.Fatal("no question, no prompt")
 	}
 }
+
+func TestPromptRechecksVisibleChoices(t *testing.T) {
+	call := askCall(t, `{"name":"AskUserQuestion","input":{"questions":[
+		{"question":"One?","options":["Yes","No"]},
+		{"question":"Two?","options":["Yes","No"]}]}}`)
+	calls := []ToolCall{call}
+	seen := PromptFromCall(calls, "")
+	now := AlignPrompt(ParsePrompt("One?\n❯ 1. Yes\n  2. No\nEnter to select · Esc to cancel"), calls)
+	if now == nil || PromptIndex(2, seen, now) != -1 {
+		t.Fatal("sent a missing free-text row")
+	}
+	now = AlignPrompt(ParsePrompt("Two?\n❯ 1. Yes\n  2. No\nEnter to select · Esc to cancel"), calls)
+	if now == nil || *now.Question != "Two?" {
+		t.Fatalf("same choices hid second question: %+v", now)
+	}
+}

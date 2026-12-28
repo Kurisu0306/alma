@@ -54,3 +54,31 @@ func TestHdcAskPart(t *testing.T) {
 		t.Fatal("a question folds into the steps")
 	}
 }
+
+func TestHdcAskCodex(t *testing.T) {
+	for _, name := range []string{"request_user_input_async", "send_message_to_user_async"} {
+		call := &herdr.ToolCall{Name: name, ID: "call", Input: map[string]any{
+			"questions": []any{map[string]any{"title": "Choose", "options": []any{"A", "B"}}, map[string]any{"title": "Why?"}},
+			"message":   "Ready to review",
+		}, Done: true, HasResult: true, Result: `{"accepted":true}`}
+		it := herdr.ChatItem{Kind: herdr.KindTool, Tool: call}
+		if hdcIsStep(it) || len(herdr.PendingCalls([]herdr.ChatItem{it})) != 0 {
+			t.Fatal("accepted notification folded or still blocking", name)
+		}
+		qs := hdcCodexNotices(call)
+		if name == "request_user_input_async" && (len(qs) != 2 || qs[0].Options[1].Label != "B" || qs[1].Question != "Why?") {
+			t.Fatalf("questions: %+v", qs)
+		}
+		call.IsError = true
+		if !hdcIsStep(it) {
+			t.Fatal("failed call shown as a question")
+		}
+	}
+	t1 := hdcAskCall(`{"answers":{"color":{"answers":["Green"]}}}`, false, "Which color?")
+	t1.Name = "request_user_input"
+	t1.Input["questions"].([]any)[0].(map[string]any)["id"] = "color"
+	pt := hdcAskPart(t1)
+	if pt == nil || string(pt.Output) != `{"answers":{"Which color?":"Green"}}` {
+		t.Fatalf("answer: %+v", pt)
+	}
+}

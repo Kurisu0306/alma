@@ -404,6 +404,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// (yetone/alma-releases#963).
 	case pane.AgentStatus == "blocked" && !healthBlocked && ps.screenAsk:
 		bar = "prompt"
+	// Codex's separate question queue is usable during a running turn.
+	case ps.codexFollowUp && !healthBlocked:
+		bar = "prompt"
 	// The chat, from the agent's session file, has the last word: at work on
 	// its next step with no call waiting, it asks nothing, whatever the
 	// screen or an Alma reading it says (herdr.ChatBusy, X: @Orz_C).

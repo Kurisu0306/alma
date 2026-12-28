@@ -238,6 +238,8 @@ type hdcPaneSt struct {
 	// screenAsk: a question on the pane's screen the agent doesn't report
 	// itself blocked on (hdc_screenask.go).
 	screenAsk bool
+	// Codex can keep working with a separate queue of questions.
+	codexFollowUp bool
 	// boxShows: an agy said blocked shows its input box, so nothing waits
 	// on the person (hdc_screenask.go).
 	boxShows bool

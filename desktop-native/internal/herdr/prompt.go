@@ -62,9 +62,12 @@ type PromptSubmit struct {
 
 // PendingPrompt is a prompt on screen.
 type PendingPrompt struct {
-	Question *string
-	Options  []PromptOption
-	Context  *PromptContext
+	// CodexFollowUp is a live async question queue. The last row takes
+	// free text. With no rows the queue is still collapsed.
+	CodexFollowUp bool
+	Question      *string
+	Options       []PromptOption
+	Context       *PromptContext
 	// Header: the short tag over the question (an AskUserQuestion's header).
 	Header *string
 	Submit *PromptSubmit
@@ -124,6 +127,9 @@ func (p *PendingPrompt) StepsTo(row int) (int, bool) {
 // IsFreeText is isFreeText.
 func (p *PendingPrompt) IsFreeText(i int) bool {
 	o := p.Options[i]
+	if p.CodexFollowUp {
+		return i == len(p.Options)-1
+	}
 	if strings.HasPrefix(o.Label, "Type something") {
 		return true
 	}
@@ -170,6 +176,9 @@ func IsSameQuestion(a, b *PendingPrompt) bool {
 	}
 	if b.Submit != nil {
 		sb = *b.Submit
+	}
+	if a.CodexFollowUp != b.CodexFollowUp || (a.CodexFollowUp && !strPtrEq(a.Header, b.Header)) {
+		return false
 	}
 	return strPtrEq(a.Question, b.Question) && sa == sb && promptOptionKey(a) == promptOptionKey(b)
 }

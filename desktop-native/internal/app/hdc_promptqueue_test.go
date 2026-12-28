@@ -110,7 +110,7 @@ func TestHdcPromptQueueConsecutiveClicks(t *testing.T) {
 
 	// Seed prompt 1 off screen.
 	ps.prompt.screen = screens[0]
-	ps.prompt.prompt = ps.readPrompt(screens[0])
+	ps.prompt.prompt = ps.readPrompt(screens[0], "claude")
 	if ps.prompt.prompt == nil || ps.prompt.prompt.QueuePos() != 1 {
 		t.Fatalf("initial prompt = %+v", ps.prompt.prompt)
 	}
@@ -230,7 +230,7 @@ func TestHdcPromptQueueDroppedKeyUnlocksRetry(t *testing.T) {
 		prompt: hdcPromptSt{gen: 1, mounted: true},
 	}
 	ps.prompt.screen = s1
-	ps.prompt.prompt = ps.readPrompt(s1)
+	ps.prompt.prompt = ps.readPrompt(s1, "claude")
 
 	uiMu.Lock()
 	a.hdcPromptChoose(ps, 0, ps.prompt.prompt, func() {})

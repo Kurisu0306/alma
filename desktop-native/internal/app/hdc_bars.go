@@ -395,9 +395,14 @@ func (ps *hdcPaneSt) stopEffect(name string) {
 
 // readPrompt is the question on screen, in the words of the transcript's
 // call waiting for its answer (herdr.AlignPrompt).
-func (ps *hdcPaneSt) readPrompt(screen string) *herdr.PendingPrompt {
+func (ps *hdcPaneSt) readPrompt(screen, agent string) *herdr.PendingPrompt {
 	calls := ps.calls()
 	plain := herdr.PromptStripAnsi(screen)
+	if agent == "codex" {
+		if p := herdr.CodexFollowUp(plain); p != nil {
+			return p
+		}
+	}
 	if p := herdr.AlignPrompt(herdr.ParsePrompt(plain), calls); p != nil {
 		ps.scrollMu.Lock()
 		defer ps.scrollMu.Unlock()
@@ -446,7 +451,7 @@ func (a *App) hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall, subagents [
 		ps.pendingKey = key
 		ps.pendingCalls.Store(&calls)
 		if pr := &ps.prompt; pr.screen != "" && !pr.ghost {
-			if next := ps.readPrompt(pr.screen); !herdr.SamePrompt(pr.prompt, next) {
+			if next := ps.readPrompt(pr.screen, ps.sel.Pane.Agent); !herdr.SamePrompt(pr.prompt, next) {
 				pr.prompt = next
 			}
 		}
@@ -511,7 +516,7 @@ func (a *App) hdcPromptRereadPrompt(ctx context.Context, ps *hdcPaneSt, gen int)
 	if err != nil {
 		return nil, false
 	}
-	next := ps.readPrompt(text)
+	next := ps.readPrompt(text, sel.Pane.Agent)
 	a.update(func() {
 		pr := &ps.prompt
 		if pr.gen != gen {
@@ -524,6 +529,7 @@ func (a *App) hdcPromptRereadPrompt(ctx context.Context, ps *hdcPaneSt, gen int)
 				// keyboard starts at its cursor, and nothing on it has
 				// been chosen yet.
 				pr.kb, pr.chosen, pr.pendingChecks, pr.answering = 0, "", nil, hdcPromptAnswering{}
+				pr.editing, pr.draft = "", ""
 			}
 			pr.prompt = next
 		}
@@ -558,14 +564,14 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 		})
 		return nil
 	}
-	now := ps.readPrompt(text)
+	now := ps.readPrompt(text, sel.Pane.Agent)
 	var same bool
 	switch {
 	case now == nil:
 	case now.FromCall:
 		same = seen.FromCall && herdr.IsSameAsk(now, seen) && herdr.PromptShown(now, herdr.PromptStripAnsi(text))
 	case seen.FromCall:
-		same = now.Question != nil && seen.Question != nil && *now.Question == *seen.Question
+		same = !now.CodexFollowUp && now.Question != nil && seen.Question != nil && *now.Question == *seen.Question
 	default:
 		same = herdr.IsSameAsk(now, seen)
 	}
@@ -579,6 +585,7 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 			if pr.prompt == nil || !herdr.SamePrompt(pr.prompt, now) {
 				pr.prompt = now
 				pr.kb, pr.pendingChecks = 0, nil
+				pr.editing, pr.draft = "", ""
 			}
 			if pr.answering.seq == 0 || herdr.IsSameAsk(pr.answering.prompt, seen) {
 				pr.chosen, pr.answering = "", hdcPromptAnswering{}
@@ -592,6 +599,23 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 		return nil
 	}
 	return now
+}
+
+// A transcript can include extra rows (Claude Code's "Chat about this")
+// that aren't on the screen when the click arrives.
+func (a *App) hdcConfirmChoice(ctx context.Context, ps *hdcPaneSt, gen int, seen *herdr.PendingPrompt, index int) (*herdr.PendingPrompt, int) {
+	now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+	if now == nil {
+		return nil, -1
+	}
+	i := herdr.PromptIndex(index, seen, now)
+	if i < 0 {
+		a.update(func() {
+			a.showToast(i18n.T("herdr.prompt.changed", "The question changed on the computer. Nothing was sent."))
+		})
+		return nil, -1
+	}
+	return now, i
 }
 
 // hdcPromptPress is press: Enter on row, or the option's number when the
@@ -641,7 +665,7 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 		a.hdcPromptCycle(ps, index, seen, "right")
 	case seen.IsFreeText(index):
 		pr.draft = option.Label
-		if strings.HasPrefix(option.Label, "Type something") {
+		if seen.CodexFollowUp || strings.HasPrefix(option.Label, "Type something") {
 			pr.draft = ""
 		}
 		pr.editing, pr.editFocus = option.Number, false
@@ -673,12 +697,11 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
 			defer cancel()
-			now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+			now, i := a.hdcConfirmChoice(ctx, ps, gen, seen, index)
 			if now == nil {
 				restoreCheck(false)
 				return
 			}
-			i := herdr.PromptIndex(index, seen, now)
 			if err := hdcPromptTick(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
 				restoreCheck(true)
 				return
@@ -718,11 +741,10 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 						}
 					})
 				}()
-				now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+				now, i := a.hdcConfirmChoice(ctx, ps, gen, seen, index)
 				if now == nil {
 					return
 				}
-				i := herdr.PromptIndex(index, seen, now)
 				if err := hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
 					a.update(func() {
 						a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
@@ -778,23 +800,24 @@ func (a *App) hdcPromptType(ps *hdcPaneSt, text string, index int, seen *herdr.P
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		now := a.hdcPromptConfirm(ctx, ps, gen, seen)
+		now, index := a.hdcConfirmChoice(ctx, ps, gen, seen, index)
 		if now == nil {
 			return
 		}
-		index := herdr.PromptIndex(index, seen, now)
 		var err error
 		if steps, ok := now.StepsTo(now.RowOfOption(index)); ok {
 			old := now.Options[index].Label
 			erase := 0
-			if !strings.HasPrefix(old, "Type something") {
+			if !now.CodexFollowUp && !strings.HasPrefix(old, "Type something") {
 				erase = len([]rune(old))
 			}
 			keys := herdr.MoveKeys(steps)
 			for i := 0; i < erase; i++ {
 				keys = append(keys, "backspace")
 			}
-			err = sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...)
+			if len(keys) > 0 {
+				err = sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...)
+			}
 		} else if now.FromCall {
 			// No cursor seen: the row's number takes the cursor to it.
 			err = sel.Backend.SendText(ctx, sel.Pane.ID, now.Options[index].Number)
@@ -802,6 +825,10 @@ func (a *App) hdcPromptType(ps *hdcPaneSt, text string, index int, seen *herdr.P
 			return
 		}
 		if err == nil {
+			if now.CodexFollowUp {
+				// Keep pasted text together, even when it begins with a digit.
+				words = "\x1b[200~" + words + "\x1b[201~"
+			}
 			err = sel.Backend.SendText(ctx, sel.Pane.ID, words)
 		}
 		if err == nil && now.Submit == nil {
@@ -941,6 +968,11 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 				}
 				ui.Text(c.Key("text"), q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).FillWidth().TextAlign(ui.Start)
 			})
+			if prompt != nil && prompt.CodexFollowUp && len(prompt.Options) == 0 {
+				if hdcPrimaryBtn(c.Key("reply"), p, i18n.T("chat.reply.action", "Reply"), pr.submitting, pr.submitting).Clicked() && !pr.submitting && !pr.ghost {
+					a.hdcOpenCodexQueue(ps, prompt)
+				}
+			}
 			if prompt != nil && prompt.Cancel {
 				if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground.Alpha(.7), hoverFg: p.Foreground}).
 					build(c.Key("cancel"), p, hdciX, i18n.T("herdr.prompt.cancel", "Cancel (Esc)")).Clicked() {
@@ -960,7 +992,7 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			}
 			hdcPromptContext(c.Key("ctx"), p, pr, prompt.Context, maxH)
 		}
-		if prompt != nil {
+		if prompt != nil && len(prompt.Options) > 0 {
 			ready := false
 			for _, o := range prompt.Options {
 				if o.Checked != nil && pr.effectiveChecked(o) {
