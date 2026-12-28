@@ -1,0 +1,33 @@
+'use strict'
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const os=require('node:os')
+const path=require('node:path')
+const http=require('node:http')
+const zlib=require('node:zlib')
+const {webBuild}=require('../web-build.cjs')
+
+test('only named Web assets are served, with decoded and packed WASM paths',async t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'alma-assets-'))
+  t.after(()=>fs.rmSync(tmp,{force:true,recursive:true}))
+  const wasm='alma.12345678aabb.wasm',gzip=zlib.gzipSync('test')
+  fs.writeFileSync(path.join(tmp,'index.html'),'<head>const wasm = "'+wasm+'"</head>')
+  fs.writeFileSync(path.join(tmp,wasm+'.gz'),gzip)
+  fs.writeFileSync(path.join(tmp,'unlisted.12345678aabb.js'),'local')
+  const web=webBuild(tmp)
+  const server=http.createServer((req,res)=>{
+    if (!web.serve(req,res)) res.writeHead(404).end()
+  })
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port+'/'
+  const res=await fetch(base+wasm)
+  assert.equal(res.headers.get('content-type'),'application/wasm')
+  assert.equal(await res.text(),'test')
+  const packed=await fetch(base+wasm+'?packed')
+  assert.equal(packed.headers.get('content-encoding'),null)
+  assert.deepEqual(Buffer.from(await packed.arrayBuffer()),gzip)
+  for (const file of ['index.html','unlisted.12345678aabb.js','url','.web-password.scrypt',wasm+'.gz'])
+    assert.equal((await fetch(base+file)).status,404)
+})

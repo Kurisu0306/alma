@@ -1,0 +1,215 @@
+'use strict'
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const fs=require('node:fs')
+const links=require('../output-links.cjs')()
+const {contains,openFile}=require('../output-files.cjs')
+const report='/mnt/data/report.md', project='/projects/sample', photo=project+'/outputs/示例 1.png'
+const reply={kind:'assistant',text:'[报告](sandbox:'+report+')'}
+const receipt={kind:'tool',tool:{name:'Bash',id:'a',done:true,
+  input:{command:'/home/test/.local/bin/alma send photo "'+photo+'"'},
+  result:'Command exited with code 0.\n\nCommand output:\n✅ Sent '+photo+' to the user: it shows in their Alma chat as a file they can open.'}}
+
+test('local output paths require explicit file references',()=>{
+  assert.ok(contains([reply],report))
+  assert.ok(contains([{kind:'assistant',text:'[图](file://'+encodeURI(photo)+')'}],photo))
+  assert.ok(contains([{kind:'assistant',text:'![图]('+photo+')'}],photo))
+  for (const p of ['file://server'+report,'https://host'+report,'/mnt/data/sub/a.md',
+    '/mnt/data/%2E%2E/key.txt','/mnt/data/.priv.md','/mnt/data/abc%00.md','/mnt/data/test.svg',
+    project+'/private.json',project+'/outputs/.secrets/key.txt']) assert.equal(links.resolve(p),undefined)
+  for (const item of [{...reply,kind:'user'},{...reply,kind:'tool'},{...reply,text:report},
+    {...reply,text:'~~~\n'+reply.text+'\n~~~'}]) assert.equal(contains([item],report),false)
+})
+test('Alma Herdr receipts must match a successful send and destination',()=>{
+  assert.ok(contains([receipt],photo))
+  for (const extra of [{exit_code:1},{done:false},{result:''},{input:{command:'cat "' +photo+'"'}},
+    {input:{command:'alma send photo --chat 123 "'+photo+'"'}},{input:{command:'alma send photo /mnt/data/other.png'}}])
+    assert.equal(contains([{kind:'tool',tool:{...receipt.tool,...extra}}],photo),false)
+})
+test('reader verifies the local pane, page, workspace and file before streaming',async()=>{
+  const read=async(params,folder=project,page=[receipt])=>openFile(new URLSearchParams({path:photo,pane:'hc:t7',before:'15',...params}),
+    async(p,b)=>{assert.equal(p,'hc:t7');assert.equal(b,'15');return page},async()=>folder,()=>assert.fail('unauthorized open'))
+  for(const params of [{machine:'m'},{computer:'remote'},{pane:'t7'},{before:'../'},{path:report}])
+    assert.equal(await read(params),undefined)
+  assert.equal(await read({},project+'2'),undefined)
+  assert.equal(await read({},'/projects'),undefined)
+  assert.equal(await read({},project,[]),undefined)
+  let closed=false
+  assert.equal(await openFile(new URLSearchParams({pane:'hc:t7',path:report}),async()=>[reply],null,
+    async()=>({stat:()=>({isFile:()=>true,nlink:2}),close(){closed=true}})),undefined)
+  assert.ok(closed)
+})
+function client(window={}) {
+  const factory=vm.runInNewContext('('+fs.readFileSync(require.resolve('../output-client.js'),'utf8')+')',
+    {URL,Response,AbortSignal,location:new URL('https://example.test/ide/23002/'),window})
+  return factory(links)
+}
+test('client uses subpath, retains page, user text, and handles receipt-only messages',async()=>{
+  const c=client()
+  const user={...reply,kind:'user'}
+  const feed=async(items,params={})=>(await (await c.chat(Response.json({page:{end:456,items}}),
+    new URLSearchParams({pane:'hc:t7',limit:'60',...params}))).json()).page.items
+  for (const q of [{limit:1},{machine:'remote'}]) assert.deepEqual(await feed([reply],q),[reply])
+  const rows=await feed([user,reply,receipt,{kind:'assistant',text:'已发送。'}])
+  assert.deepEqual(rows[0],user)
+  assert.ok(rows[1].text.includes('https://example.test/ide/23002/api/alma-web/output?pane=hc%3At7&path=%2Fmnt%2Fdata%2Freport.md&before=456'))
+  assert.match(rows[1].text,/预览/)
+  assert.match(rows[3].text,/!\[示例 1.png\]/)
+  const list=Array.from({length:6},(_,i)=>'- [图](file://'+photo.replace('1',i)+')').join('\n')
+  const res=await feed([receipt,{kind:'assistant',text:list}],{before:'456'})
+  assert.equal(res[1].text.match(/!\[/g).length,4)
+  assert.equal(res[1].text.match(/查看原图/g).length,6)
+  assert.doesNotMatch(res[1].text,/Alma ·/)
+  const ws=new EventTarget()
+  c.socket(ws,new URL('wss://example.test/ws/herdr/chat?pane=hc%3At7'))
+  const e=new MessageEvent('message',{data:JSON.stringify({item:reply})})
+  ws.dispatchEvent(e)
+  assert.match(JSON.parse(e.data).item.text,/↓ MD/)
+})
+
+const html='/tmp/demo-test.html'
+const widget={kind:'tool',tool:{name:'Bash',id:'w',done:true,
+  input:{command:'echo prepared\nalma send widget "'+html+'" "demo"\nalma send photo "'+photo+'"'},
+  result:'✅ Sent '+html+' to the user: their Alma chat draws it as a live widget.\r\n'+receipt.tool.result}}
+test('only a matching send receipt permits temporary widgets; no directory access',async()=>{
+  assert.ok(contains([widget],html))
+  assert.ok(contains([widget],photo))
+  assert.equal(links.resolve(html),undefined)
+  assert.equal(links.resolve('/tmp/sub/test.html',true),undefined)
+  assert.ok(!contains([{kind:'assistant',text:'[test](file://'+html+')'}],html))
+  assert.ok(!contains([{...widget,tool:{...widget.tool,input:{command:'echo '+html}}}],html))
+  assert.ok(!contains([{...widget,tool:{...widget.tool,result:'missing'}}],html))
+  const c=client()
+  const resp=await c.chat(Response.json({page:{items:[widget,{kind:'assistant',text:'Sent'}],end:9}}),new URLSearchParams({pane:'hc:t7',limit:60}))
+  const rows=(await resp.json()).page.items
+  assert.equal(rows[0].tool.input.command,widget.tool.input.command)
+  assert.match(rows[1].text,/打开交互预览.*preview=1/)
+  assert.match(rows[1].text,/下载 HTML/)
+  assert.match(rows[1].text,/示例 1.png/)
+  assert.match(widget.tool.result,/live widget/)
+})
+test('WASM reads are scoped to active local files; switching panes removes access',async()=>{
+  const fs={constants:{O_WRONLY:-1},stat:(file,cb)=>cb('original')}
+  const calls=[]
+  const c=client({fs,fetch:async url=>{
+    calls.push(url)
+    return url.includes('index=1')?Response.json([{file:report,size:4,mtime:77},{file:'/unrelated.txt',size:8,mtime:22}]):
+      new Response('demo',{headers:{'Content-Length':'4'}})
+  }})
+  const pane={pane:'hc:t7',limit:60}
+  await c.chat(Response.json({page:{items:[reply],end:12}}),new URLSearchParams(pane))
+  const call=(fn,...args)=>new Promise((resolve,reject)=>fs[fn](...args,(e,v)=>e?reject(e):resolve(v)))
+  assert.equal((await call('stat',report)).size,4)
+  await assert.rejects(call('stat','/unrelated.txt'),e=>e==='original')
+  await assert.rejects(call('open',report,1,0),e=>e.code==='ENOENT')
+  assert.equal(calls.length,1)
+  const fd=await call('open',report,0,0)
+  const b=Buffer.alloc(4)
+  assert.equal(await call('read',fd,b,0,2,null),2)
+  assert.equal(await call('read',fd,b,2,2,null),2)
+  assert.equal(b.toString(),'demo')
+  await call('close',fd)
+  assert.ok(calls[1].endsWith('before=12&preview=1'))
+  assert.ok(c.fileURL(new URLSearchParams({path:report}),true))
+  assert.equal(c.fileURL(new URLSearchParams({path:report,machine:'remote'}),true),undefined)
+  await c.chat(Response.json({page:{items:[]}}),new URLSearchParams({...pane,pane:'hc:t8'}))
+  await assert.rejects(call('stat',report),e=>e==='original')
+})
+test('only truncated trees are completed, without overwriting existing files',async()=>{
+  const c=client({fetch:async()=>Response.json([{file:photo,size:123,mtime:77}])})
+  await c.chat(Response.json({page:{items:[receipt]}}),new URLSearchParams({pane:'hc:t7',limit:60}))
+  const o={files:[{type:'directory',name:'outputs',path:'outputs',children:[]}],workspacePath:project,truncated:true}
+  const tree=async(obj,q={})=>(await (await c.tree(Response.json(obj),new URLSearchParams(q))).json()).files[0].children
+  assert.equal((await tree({...o,truncated:false})).length,0)
+  assert.equal((await tree({...o,workspacePath:project+'s'})).length,0)
+  assert.equal((await tree(o,{depth:1})).length,0)
+  const children=await tree(o)
+  assert.equal(children[0].name,'示例 1.png')
+  assert.equal(children[0].path,'outputs/示例 1.png')
+  o.files[0].children=[{...children[0],size:121}]
+  assert.deepEqual(await tree(o),o.files[0].children)
+})
+
+test('verified downloads retain native destinations outside code blocks and deduplicate',async()=>{
+  const c=client({fetch:async()=>Response.json([{file:report,size:4,mtime:77},{file:photo,size:15,mtime:56}])})
+  const code='~~~js\n'+reply.text+'\n~~~'
+  const q=new URLSearchParams({pane:'hc:t7',limit:60})
+  const source=[reply.text,reply.text,'![图]('+encodeURI(photo)+')','[失效](sandbox:/mnt/data/missing.md)',code].join('\n\n')
+  const r=await c.chat(Response.json({page:{items:[{kind:'assistant',text:source}],end:85}}),q)
+  const text=(await r.json()).page.items[0].text
+  assert.equal(text.split('[]('+report+')').length,2)
+  assert.ok(text.endsWith(code))
+  assert.ok(text.includes('[](file://'+encodeURI(photo)+')'))
+  assert.equal(text.match(/!\[/g).length,1)
+  assert.ok(!text.includes('[](/mnt/data/missing.md)'))
+  assert.match(text,/before=85&preview=1/)
+})
+const output='https://example.test/ide/23002/api/alma-web/output?pane=hc%3At43&path='+encodeURIComponent(photo)+'&before=123'
+const linked=url=>({kind:'assistant',text:'[画廊]('+url+')'})
+async function deliver(c,items) {
+  const r=await c.chat(Response.json({page:{items,end:999}}),new URLSearchParams({pane:'hc:t7',limit:60}))
+  return (await r.json()).page.items
+}
+test('shared links keep the original pane and cursor without importing siblings or adding tree entries',async()=>{
+  const calls=[]
+  const c=client({fetch:async u=>{
+    calls.push(u)
+    return Response.json([{file:photo,size:123,mtime:77},{file:report,size:4,mtime:88}])
+  }})
+  const source=linked(output+'&preview=1')
+  assert.equal(contains([source],photo),false)
+  const rows=await deliver(c,[{...source,text:source.text+' '+linked(output).text}])
+  assert.ok(rows[0].text.startsWith(source.text))
+  assert.equal(rows[0].text.split('[](file://'+encodeURI(photo)+')').length,2)
+  assert.deepEqual(calls,['https://example.test/ide/23002/api/alma-web/output?pane=hc%3At43&index=1&before=123'])
+  const target=c.fileURL(new URLSearchParams({path:photo}),true)
+  assert.equal(new URL(target).searchParams.get('path'),photo)
+  assert.equal(new URL(target).searchParams.get('pane'),'hc:t43')
+  assert.equal(new URL(target).searchParams.get('before'),'123')
+  assert.equal(c.fileURL(new URLSearchParams({path:report}),true),undefined)
+  const tree={files:[],truncated:true,workspacePath:project}
+  assert.deepEqual(await (await c.tree(Response.json(tree),new URLSearchParams())).json(),tree)
+})
+test('other origins, malformed URLs, unconfirmed references and non-assistant links cannot create cards',async()=>{
+  const calls=[]
+  const c=client({fetch:async u=>{calls.push(u);return Response.json([])}})
+  const bad=[output.replace('example.test','example.test.invalid'),output.replace('/ide/23002/','/ide/23003/'),
+    output.replace('example.test','person@example.test'),output.replace('hc%3At43','remote'),
+    output+'#abc',output+'&machine=1',output+'&preview=0',output+'&before=222',output+'x',output+'&path=x']
+  const items=[...bad.map(linked),{...linked(output),kind:'user'},{kind:'assistant',text:'~~~\n'+linked(output).text+'\n~~~'}]
+  assert.deepEqual(await deliver(c,items),items)
+  assert.equal(calls.length,0)
+  assert.deepEqual(await deliver(c,[linked(output)]),[linked(output)])
+  assert.equal(calls.length,1)
+  assert.equal(c.fileURL(new URLSearchParams({path:photo}),true),undefined)
+})
+
+test('the browser reads decoded Markdown bytes without relying on proxy content-length',async()=>{
+  for (const headers of [{},{'content-encoding':'gzip','content-length':'24'}]) {
+    const fs={constants:{O_WRONLY:-1}}
+    const c=client({fs,fetch:async url=>url.includes('index=1')?
+      Response.json([{file:report,size:4,mtime:80}]):new Response('text',{headers})})
+    await deliver(c,[reply])
+    const call=(fn,...args)=>new Promise((resolve,reject)=>fs[fn](...args,(e,v)=>e?reject(e):resolve(v)))
+    const fd=await call('open',report,0,0)
+    const data=Buffer.alloc(4)
+    assert.equal(await call('read',fd,data,0,4,null),4)
+    assert.equal(data.toString(),'text')
+    await call('close',fd)
+  }
+})
+test('an HTML double click uses the exact verified path and releases the opener',async()=>{
+  const opened=[]
+  const tab={opener:true,location:{replace:u=>opened.push(u)}}
+  const c=client({open:()=>tab,fetch:async()=>Response.json([{file:html,size:100,widget:true,mtime:30}])})
+  await deliver(c,[widget])
+  assert.equal(c.openHTML('/tmp/other.html'),false)
+  assert.equal(c.openHTML(html),true)
+  assert.equal(tab.opener,null)
+  assert.equal(opened.length,1)
+  assert.equal(new URL(opened[0]).searchParams.get('path'),html)
+  assert.equal(new URL(opened[0]).searchParams.get('preview'),'1')
+  await c.chat(Response.json({page:{items:[]}}),new URLSearchParams({pane:'hc:t9',limit:60}))
+  assert.equal(c.openHTML(html),false)
+})

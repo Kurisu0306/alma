@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+base=$(dirname "$(dirname "$(readlink -f "$0")")")
+case "${1:-status}" in
+  password)
+    if [[ -e "$base/.web-password.scrypt" ]]; then
+      echo '已设置自定义密码，无法查看原文。运行 alma-web set-password 可重设。'
+    else
+      cat "$HOME/.local/share/alma-web/password"
+    fi ;;
+  set-password)
+    set +x
+    IFS= read -r -s -p '新密码（10 至 128 字节）: ' first
+    echo
+    IFS= read -r -s -p '再次输入: ' second
+    echo
+    [[ "$first" == "$second" ]] || { echo '两次输入不一致' >&2; exit 1; }
+    printf '%s' "$first" | /usr/local/bin/node "$base/password.cjs"
+    unset first second
+    /usr/local/bin/pm2 restart alma-web >/dev/null
+    echo '已重设 Alma Web 密码，请重新登录。' ;;
+  url) cat "$base/url" ;;
+  revision) /usr/local/bin/node -p "require(process.argv[1]).revision" "$base/.web-release.json" ;;
+  status) "$HOME/.local/bin/alma-server" status
+          curl -fsS --noproxy '*' http://127.0.0.1:23001/api/update/status; echo
+          curl -fsS --noproxy '*' http://127.0.0.1:23001/api/herdr/migrate; echo
+          curl -fsS --noproxy '*' -o /dev/null -w 'Web login HTTP %{http_code}\n' http://127.0.0.1:23002/
+          /usr/local/bin/node "$base/compat.cjs" status ;;
+  check) exec "$base/bin/check-compat" force ;;
+  report) exec /usr/local/bin/node "$base/compat.cjs" report ;;
+  start) exec "$base/start.sh" ;;
+  *) echo 'Usage: alma-web [status|revision|check|report|url|password|set-password|start]' >&2; exit 2 ;;
+esac

@@ -1,0 +1,48 @@
+# Alma Web gateway for Herdr
+
+This optional Linux deployment runs the native MyGo Web client from this checkout on top of an installed Alma server. The server stays on loopback port 23001. A private HTTPS reverse proxy strips the configured URL prefix and forwards HTTP and WebSocket traffic to the gateway on 127.0.0.1 port 23002. A login grants access to a development machine, including its terminal. Use a trusted single-user environment.
+
+## What the gateway changes
+
+- Web requests, WebSockets, file downloads and browser navigation work below a URL prefix. Each browser tab remembers its own Herdr view. The terminal adapter handles selection, clipboard and editing shortcuts.
+- The Web build uses Alma's own directory browser. The compatibility checker still checks downloaded server versions and retains the stock asset adapter for installations without a local build.
+- Outputs uses the existing list. Double-click, press Enter or use the eye icon to preview text and images. Workspace entries without browser filesystem metadata open in Files. Verified HTML opens in a sandboxed tab. The download action keeps the original bytes. Office documents and archives download for use in a local app.
+- The output reader checks the signed-in request, original transcript page, workspace and resolved file. It supports output folders, reports, artifacts, project READMEs and historical top-level sandbox files under `/mnt/data`. Only an actual send receipt permits top-level temporary files. A shared link must address the same deployment and match the source transcript. The list covers loaded messages.
+- The optional local Core bridge maps resumed Codex and agy launches to existing account wrappers. It preserves explicit policy choices. It does not install a global agent prompt. The quota adapter prioritizes Gemini Weekly.
+
+## Deploy an existing installation
+
+Use Linux, Go as specified by the parent module, Node with `node:sqlite`, Python 3.10 or newer, and `http-proxy` installed in the gateway's module search path or provided by code-server. The optional live checks expect Alma's Linux server under `/opt/alma-server`, a local Herdr Core, gcc, and the site's existing agent wrappers. The deployment account must own the private installation directory. Keep it outside the checkout.
+
+Keep these files local in the installation directory.
+
+- `url` holds the public HTTPS base URL with a trailing slash. The reverse proxy must preserve the original Origin header.
+- `.web-password.scrypt` holds a local verifier. To initialize it, pipe a password without a newline to `node password.cjs` in the installation directory. Existing installations can use `alma-web set-password`. Login sessions use SQLite in the user's private data directory.
+- Optional `routes.local.json` configures the provider hostnames in `hosts` keyed by launcher name, allowed local catalog roots in `catalogRoots`, the groups to check in `modelGroups` and the site-specific `defaultAgyBypass` boolean. Omit the last setting to preserve the server's permission default. The bridge expects sibling `bin/` and `codex/homes/` directories under the installation's parent. Account credentials stay in their native homes.
+- Service startup, private environment settings and upstream server binaries remain site-managed.
+
+From the repository root, with `ALMA_INSTALL` set to the private installation directory and Go on PATH, run the following after reviewing and committing changes.
+
+```sh
+python3 desktop-native/web-proxy/deploy.py "$ALMA_INSTALL"
+pm2 restart alma-web
+python3 desktop-native/web-proxy/deploy.py "$ALMA_INSTALL" --check
+alma-web revision
+alma-web check
+```
+
+The deployment script checks for a clean checkout, tests the gateway, builds WebAssembly with almapack, saves replaced files under the installation's backup directory and switches the asset symlink. It records the commit and file hashes in `.web-release.json`. The check compares that manifest with the installation and the checkout. The script does not fetch a branch, publish changes or restart services. A change to the long-running Core bridge itself needs a separate restart in a maintenance window.
+
+The Web build stays at the deployed Git revision when the server updates. To take a new upstream interface, review and merge the upstream changes into the fork, retest and deploy the new revision. Reload browser tabs after deployment. If a client update needs to be reverted, deploy a clean checkout of the previous known-good commit and restart the gateway.
+
+## Tests
+
+```sh
+cd desktop-native
+go test ./internal/app -run 'Test(WebOutputOpen|WebFile|OutView|OutPanel|HdsPick)'
+cd web-proxy
+node --test tests/*.test.cjs
+python3 -B tests/test_agents.py
+```
+
+The launcher-specific tests run in the installation when its wrappers are present. The separate `tests/isolated_core.py` integration test creates a throwaway home and uses stand-in agents.

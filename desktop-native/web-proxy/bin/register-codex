@@ -1,0 +1,34 @@
+#!/usr/bin/python3 -I
+"""Register existing local Codex homes without reading or transferring credentials."""
+
+import json
+import pathlib
+import urllib.request
+
+URL = "http://127.0.0.1:23001/api/herdr/accounts"
+root = pathlib.Path(__file__).resolve().parents[2] / "codex/homes"
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def accounts():
+    with client.open(URL, timeout=5) as resp:
+        return json.load(resp)["accounts"]
+
+
+if __name__ == "__main__":
+    entries = [("personal", "Personal"), ("company-dev", "Company Dev"), ("company-data", "Company Data")]
+    known = accounts()
+    for entry, title in entries:
+        folder = (root / entry).resolve(strict=True)
+        if not (folder / "auth.json").is_file() or not (folder / "config.toml").is_file():
+            raise SystemExit("Incomplete home for " + title)
+        if any(a["agent"] == "codex" and pathlib.Path(a["dir"]).resolve() == folder for a in known):
+            print(title, "already registered")
+            continue
+        if any(a["agent"] == "codex" and a["name"] == title for a in known):
+            raise SystemExit("Conflicting account name " + title)
+        data = json.dumps({"name": title, "agent": "codex", "dir": str(folder)}).encode()
+        r = urllib.request.Request(URL, data, {"Content-Type": "application/json"})
+        with client.open(r, timeout=5) as res:
+            saved = json.load(res)["account"]
+        print(title, "registered, signed_in=", saved["signed_in"])

@@ -1,0 +1,10 @@
+/url
+/.web-password.scrypt*
+/*.local.json
+/dist/
+/backup/
+__pycache__/
+*.sqlite*
+*.log
+/.web-release.json
+/.web-deploy.lock

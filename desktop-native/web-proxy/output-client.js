@@ -1,0 +1,287 @@
+// Web-only adaptation. Keep Alma's native Outputs and chat canvas.
+function outputClient(links) {
+  const base=new URL('./api/alma-web/output',location.href)
+  const read=window.fetch?.bind(window)
+  const panes=new Map()
+  let active, installed=false
+  function state(pane) {
+    if (!panes.has(pane)) {
+      if (panes.size>=8) panes.delete(panes.keys().next().value)
+      panes.set(pane,{pane,files:new Map(),pending:new Map()})
+    }
+    return panes.get(pane)
+  }
+  function endpoint(pane,file,before,preview) {
+    const u=new URL(base)
+    u.searchParams.set('pane',pane)
+    if (file) u.searchParams.set('path',file)
+    else u.searchParams.set('index','1')
+    if (before) u.searchParams.set('before',before)
+    if (preview) u.searchParams.set('preview','1')
+    return u.href.replaceAll('(','%28').replaceAll(')','%29')
+  }
+  function urls(pane,entry,before) {
+    return {...entry,download:endpoint(pane,entry.file,before,false),preview:endpoint(pane,entry.file,before,true)}
+  }
+  // Go's browser runtime has no local filesystem. Make just the confirmed
+  // files of this pane visible to os.Stat. Reads are lazy and read-only.
+  function install(fs) {
+    if (installed || !fs || fs.constants?.O_WRONLY!==-1) return
+    const descriptors=new Map()
+    let next=100000
+    function wrap(name,fn) {
+      const orig=fs[name]
+      fs[name]=function(key,...args) {
+        const row=typeof key==='number'?descriptors.get(key):active?.files.get(key)
+        return row?fn(row,key,...args):orig.call(this,key,...args)
+      }
+    }
+    function stat({size,mtime},_,cb) {
+      cb(null,{dev:1,ino:1,mode:0o100444,nlink:1,uid:0,gid:0,rdev:0,size,
+        blksize:4096,blocks:Math.ceil(size/512),atimeMs:mtime,mtimeMs:mtime,ctimeMs:mtime,isDirectory:()=>false})
+    }
+    for (const name of ['stat','lstat','fstat']) wrap(name,stat)
+    wrap('open',(row,_,flags,mode,cb)=>{
+      const fail=()=>cb(Object.assign(Error('File unavailable'),{code:'ENOENT'}))
+      if (flags!==0 || (!row.picture && !row.readable) || row.size>32*1024*1024) return fail()
+      const owner=active
+      read(row.preview,{signal:AbortSignal.timeout(15000)}).then(r=>{
+        // A gateway may gzip or stream the response. Check the decoded length below.
+        if (!r.ok || r.redirected) throw Error()
+        return r.arrayBuffer()
+      }).then(data=>{
+        if (data.byteLength!==row.size || active!==owner) return fail()
+        const fd=++next
+        descriptors.set(fd,{...row,bytes:new Uint8Array(data),pos:0})
+        cb(null,fd)
+      },fail)
+    })
+    wrap('read',(h,_,buf,off,len,position,cb)=>{
+      const pos=position??h.pos
+      const bytes=h.bytes.subarray(pos,pos+len)
+      buf.set(bytes,off)
+      if (position==null) h.pos+=bytes.length
+      cb(null,bytes.length)
+    })
+    wrap('close',(_,fd,cb)=>{descriptors.delete(fd);cb(null)})
+    installed=true
+  }
+  // Recognize only links issued by this Web deployment. Rebuild requests
+  // from validated fields and check the original pane's own transcript.
+  function shared(raw) {
+    if (!/^https?:\/\//i.test(raw)) return
+    try {
+      const u=new URL(raw), q=u.searchParams
+      if (u.origin!==base.origin || u.pathname!==base.pathname || u.hash ||
+          u.username || u.password || !local(q)) return
+      for (const key of q.keys()) {
+        if (!['pane','path','before','preview'].includes(key) || q.getAll(key).length!==1) return
+      }
+      if (q.has('before') && !/^\d{1,16}$/.test(q.get('before')) ||
+          q.has('preview') && q.get('preview')!=='1') return
+      const file=q.get('path'), entry=links.resolve(encodeURI(file),true)
+      if (entry && entry.file===file) return {...entry,source:q.get('pane'),cursor:q.get('before')}
+    } catch { /* A malformed URL stays an ordinary link. */ }
+  }
+  function lookup(raw) { return links.resolve(raw) || shared(raw) }
+  async function confirm(s,session,pane,before,refs,linked) {
+    try {
+      const r=await read(endpoint(pane,null,before),{signal:AbortSignal.timeout(3500),redirect:'error'})
+      if (!r.ok) return
+      const rows=await r.json()
+      if (!Array.isArray(rows) || s.session!==session) return
+      for (const {file,size,mtime,widget} of rows) {
+        const entry=refs.get(file)
+        if (!entry || (linked && s.files.has(file) && !s.files.get(file).linked)) continue
+        s.files.set(file,{...urls(pane,entry,before),size,mtime,widget,linked})
+      }
+      while (s.files.size>350) s.files.delete(s.files.keys().next().value)
+      install(window.fs)
+    } catch { /* File discovery must never prevent a chat from loading. */ }
+  }
+  async function index(s,items,before) {
+    if (!read || !items?.length) return
+    const refs=links.references(items), groups=new Map(), checks=[]
+    if (refs.size) checks.push(confirm(s,s.session,s.pane,before,refs,false))
+    for (const item of items) {
+      if (item?.kind!=='assistant') continue
+      links.replace(item.text,(entry,label,img,original)=>{
+        const key=endpoint(entry.source,null,entry.cursor)
+        if (!groups.has(key) && groups.size<4) groups.set(key,new Map())
+        groups.get(key)?.set(entry.file,entry)
+        return original
+      },shared)
+    }
+    for (const group of groups.values()) {
+      const {source,cursor}=group.values().next().value
+      checks.push(confirm(s,s.session,source,cursor,group,true))
+    }
+    await Promise.all(checks)
+  }
+  function consume(s,items,before,history=false) {
+    if (!Array.isArray(items)) return false
+    let changed=false
+    const pending=history ? new Map() : s.pending
+    for (const item of items) {
+      if (item?.kind==='user') pending.clear()
+      if (item?.kind==='tool') {
+        for (const entry of links.sent(item.tool)) {
+          pending.set(entry.file,urls(s.pane,entry,before))
+          if (entry.widget) {
+            // The Web build has no desktop WebView. Use the native file
+            // card in its place and give the reply an explicit preview URL.
+            item.tool.result=item.tool.result.replace('✅ Sent '+entry.file+' to the user: their Alma chat draws it as a live widget.',
+              '✅ Sent '+entry.file+' to the user: it shows in their Alma chat as a file they can open.')
+            changed=true
+          }
+        }
+      }
+      if (item?.kind!=='assistant' || typeof item.text!=='string') continue
+      const pictures=[], native=new Set()
+      item.text=links.replace(item.text,(entry,label,embed,original)=>{
+        const {file,name,picture,readable,ext}=entry
+        const row=s.files.get(file)
+        // The Go collector ignores HTTP destinations. An empty-label local
+        // link beside the verified target restores the native card without
+        // adding a second label or changing a trailing Markdown fence.
+        let card=''
+        const verified=entry.source ? row?.download===endpoint(entry.source,file,entry.cursor) : row && !row.linked
+        if (verified && !native.has(file) && !pending.has(file)) {
+          const path=file.split('/').map(part=>encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/')
+          // Herdr also scans bare image paths and would draw a second copy.
+          card='[]('+(picture?'file://':'')+path+')'
+          native.add(file)
+          changed=true
+        }
+        if (card && picture && embed) card='\n\n'+card
+        if (entry.source) return original+card
+        if (!pending.get(file)?.widget) pending.delete(file)
+        if (!verified && embed && picture && file.startsWith('/mnt/data/')) return original
+        const {preview,download}=urls(s.pane,entry,before)
+        changed=true
+        const escaped=name.replace(/[\[\]]/g,'_')
+        const caption=label && label!==name ? label+' · ' : ''
+        if (picture) {
+          const image='!['+escaped+']('+preview+')'
+          if (embed) return image+card
+          if (pictures.length<4) pictures.push(image)
+          return '[查看原图 · '+escaped+']('+preview+')'+card
+        }
+        return '[↓ '+ext+' · '+caption+escaped+']('+download+')'+(readable?'  [预览]('+preview+')':'')+card
+      },lookup)
+      for (const r of pending.values()) {
+        const name=r.name.replace(/[\[\]]/g,'_')
+        if (r.widget) item.text+='\n\n[打开交互预览 · '+name+']('+r.preview+')  [下载 HTML]('+r.download+')'
+        else if (!r.picture || !s.files.has(r.file)) {
+          item.text+='\n\n[Alma · '+name+']('+(r.picture?r.preview:r.download)+')'
+          if (r.picture && pictures.length<4) pictures.push('!['+name+']('+r.preview+')')
+        }
+        changed=true
+      }
+      pending.clear()
+      if (pictures.length) item.text+='\n\n'+pictures.join('\n\n')
+    }
+    while (pending.size>96) pending.delete(pending.keys().next().value)
+    return changed
+  }
+  const local=q=>/^hc:t[0-9a-z]+$/.test(q.get('pane')) && !q.has('machine') && !q.has('computer')
+  async function chat(response,q) {
+    if (q.get('limit')!=='60') return response
+    const s=local(q)?state(q.get('pane')):null
+    if (!q.has('before')) active=s
+    response=await response
+    if (!s || !response.ok) return response
+    try {
+      const data=await response.clone().json()
+      if (s.session && data.session_id && s.session!==data.session_id) {
+        s.pending.clear();s.files.clear()
+      }
+      if (data.session_id) s.session=data.session_id
+      const items=data.page?.items,before=data.page?.end || q.get('before')
+      if (items?.length) {
+        s.loading=index(s,items,before)
+        await s.loading
+      }
+      if (consume(s,items,before,q.has('before'))) return Response.json(data,{headers:{'Cache-Control':'no-store'}})
+    } catch { /* Preserve upstream responses on protocol changes. */ }
+    return response
+  }
+  function socket(ws,url) {
+    if (!local(url.searchParams)) return
+    const pane=url.searchParams.get('pane')
+    ws.addEventListener('message',e=>{
+      if (typeof e.data!=='string') return
+      try {
+        const data=JSON.parse(e.data)
+        const items=data.page?.items || data.items || (data.item?[data.item]:null)
+        if (!items) return
+        const s=state(pane), before=data.page?.end || data.end
+        index(s,items,before).catch(()=>{})
+        if (consume(s,items,before)) Object.defineProperty(e,'data',{value:JSON.stringify(data)})
+      } catch { /* Ignore unsupported frames. */ }
+    })
+  }
+  function fileURL(q,download) {
+    if (q.has('machine') || q.has('computer') || (q.has('pane') && q.get('pane')!==active?.pane)) return
+    const entry=active?.files.get(q.get('path'))
+    if (entry) return download?entry.download:entry.picture?entry.preview:undefined
+  }
+  // Large workspaces hit the server's breadth-first tree limit. A returned
+  // directory may have no children even though this chat has verified files.
+  async function tree(response,q) {
+    const s=active
+    if (!s || !response.ok || q.has('depth') || q.has('maxDepth') || q.has('machine') || q.has('computer')) return response
+    try {
+      await s.loading
+      if (active!==s || !s.files.size) return response
+      const data=await response.clone().json()
+      if (!data.truncated || !Array.isArray(data.files) || !data.workspacePath || active!==s) return response
+      const dir=data.workspacePath.replace(/\/+$/,'')+'/'
+      let changed=false
+      for (const {file,size,mtime,linked} of s.files.values()) {
+        if (linked || !file.startsWith(dir)) continue
+        const parts=file.slice(dir.length).split('/')
+        if (!['outputs','reports','artifacts'].includes(parts[0])) continue
+        let children=data.files,path=''
+        for (let i=0;i<parts.length;i++) {
+          const name=parts[i]
+          path+=(i?'/':'')+name
+          const last=i===parts.length-1
+          let node=children.find(x=>x.name===name)
+          if (!node) {
+            node=last?{name,path,type:'file',size,modifiedAt:new Date(mtime).toISOString()}:{name,path,type:'directory',children:[]}
+            children.push(node)
+            changed=true
+          }
+          if (last || node.type!=='directory' || !Array.isArray(node.children)) break
+          children=node.children
+        }
+      }
+      if (changed) return Response.json(data,{headers:{'Cache-Control':'no-store'}})
+    } catch { /* Never prevent the native Explorer from loading. */ }
+    return response
+  }
+  // The dock's "Open in Browser" points to the desktop loopback server.
+  // In the WASM build that address is a placeholder, not the user's machine.
+  if (window.open) {
+    const open=window.open.bind(window)
+    window.open=(url,...args)=>{
+      const match=typeof url==='string' && /^http:\/\/127\.0\.0\.1:1\/[a-f0-9]{32}\/d\/[a-f0-9]{16}\/([^/?#]+\.html?)$/i.exec(url)
+      if (match && active) {
+        const rows=[...active.files.values()].filter(f=>f.widget && encodeURIComponent(f.name)===match[1])
+        if (rows.length===1) return open(rows[0].preview,'_blank','noopener,noreferrer')
+      }
+      return open(url,...args)
+    }
+  }
+  function openHTML(path) {
+    const row=active?.files.get(path)
+    if (!row?.html || !window.open) return false
+    const tab=window.open('about:blank','_blank')
+    if (!tab) return false
+    tab.opener=null
+    tab.location.replace(row.preview)
+    return true
+  }
+  return {chat,socket,fileURL,tree,openHTML,needsFocus:pane=>active?.pane!==pane}
+}

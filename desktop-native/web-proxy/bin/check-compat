@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=$(dirname "$(dirname "$(readlink -f "$0")")")
+state=$HOME/.local/state/alma-web
+mkdir -p "$state"
+exec 9>"$state/check.lock"
+if ! flock -n 9; then
+  if [[ ${1:-force} == auto ]]; then exit 0; fi
+  echo "Compatibility check already running"
+  exec /usr/local/bin/node "$base/compat.cjs" status
+fi
+exec /usr/local/bin/node "$base/compat.cjs" "${1:-force}"
