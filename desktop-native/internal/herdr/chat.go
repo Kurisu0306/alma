@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,6 +137,7 @@ type ChatStore struct {
 	// n4 (4aafa602): the session the items on screen are from, as the
 	// computer said.
 	sessionID    string
+	codexRollout string // verified filename of the session supplying Settings
 	generation   int
 	nudges       int
 	working      bool
@@ -494,6 +496,16 @@ func (s *ChatStore) loadLatest(ctx context.Context) bool {
 	return s.loadLatestPage(ctx, true)
 }
 
+// Codex writes the model and effort at turn start or on /model. Once that
+// record leaves the server's 2 MiB tail it sends both fields as null, even
+// while new token counts arrive. Keep only the pair, for this rollout alone.
+// A named model with no effort is authoritative (the default level).
+func keepCodexModel(next, previous *AgentSettings) {
+	if next != nil && previous != nil && next.Model == "" && next.Effort == "" {
+		next.Model, next.Effort = previous.Model, previous.Effort
+	}
+}
+
 func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 	path, resume := s.n2LatestPathFor(allowSince)
 	r, err := s.Backend.Get(ctx, path)
@@ -534,6 +546,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 				return
 			}
 			st.Settings = nil
+			s.codexRollout = ""
 			s.mustReplace, s.sessionID, s.hasServerTodos = true, "", false
 			s.generation++
 			s.startIndex, s.end = 0, 0
@@ -559,6 +572,11 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 	}
 	settings := ParseAgentSettings(j["settings"])
 	session, _ := j["session_id"].(string)
+	file, _ := j["file"].(string)
+	name := file[strings.LastIndexAny(file, "/\\")+1:]
+	if session == "" || !strings.HasPrefix(name, "rollout-") || !strings.HasSuffix(name, "-"+session+".jsonl") {
+		file = ""
+	}
 	if ctx.Err() != nil {
 		return false
 	}
@@ -585,6 +603,10 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 		if session != "" && s.sessionID != "" && session != s.sessionID {
 			s.mustReplace = true
 		}
+		if file != "" && file == s.codexRollout && !s.mustReplace && session == s.sessionID && page.End >= s.end {
+			keepCodexModel(settings, st.Settings)
+		}
+		s.codexRollout = file
 		if session != "" {
 			s.sessionID = session
 		}
@@ -736,7 +758,13 @@ func (s *ChatStore) follow(ctx context.Context) followResult {
 		case "settings":
 			st2 := ParseAgentSettings(j["settings"])
 			s.set(func(st *ChatState) {
+				if s.mustReplace || followCtx.Err() != nil {
+					return
+				}
 				s.missSince = time.Time{}
+				if s.codexRollout != "" {
+					keepCodexModel(st2, st.Settings)
+				}
 				st.Settings = st2
 			})
 		case "step_summary":
