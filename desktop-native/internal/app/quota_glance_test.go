@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"net/http"
@@ -123,6 +124,50 @@ func TestQuotaFit(t *testing.T) {
 		if s := strings.Join(got, " "); s != x.want {
 			t.Errorf("room for %v: %q, want %q", x.room, s, x.want)
 		}
+	}
+}
+
+func TestWebQuotaWeekly(t *testing.T) {
+	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
+	cvLocalPath = func() string { return store }
+	t.Cleanup(func() { localFiles.flush(); cvLocalPath = path })
+
+	short, week := quotaWin("5 hours", 98), quotaWin("Weekly", 23)
+	short.Group, week.Group = "Gemini Models", "Gemini Models"
+	all := []api.QuotaAccount{quotaAcct("cx", "codex", week), quotaAcct("ag", "agy", short, week)}
+	g := &quotaGlance{read: true}
+	g.webDefaultWeekly(all[:1])
+	if len(g.wins) != 0 {
+		t.Fatal("applied Gemini default to a different vendor")
+	}
+	g.webDefaultWeekly(all)
+	if got := quotaFigures(&all[1], g.wins["ag"]); len(got) != 1 || got[0].text != "77%" || len(g.pins) != 0 {
+		t.Fatalf("initial weekly figure: %+v, pins %v", got, g.pins)
+	}
+	reload := func() {
+		t.Helper()
+		raw, err := json.Marshal(webQuotaChoices{g.pins, g.wins})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g = &quotaGlance{read: true}
+		g.readWebChoices(raw)
+		g.webDefaultWeekly(all)
+	}
+	g.toggleWindow("ag", quotaWinID(week))
+	g.webDefaultWeekly(all)
+	if len(g.wins) != 0 {
+		t.Fatal("refresh restored a deselected window")
+	}
+	reload()
+	if len(g.wins) != 0 {
+		t.Fatal("reload restored a deselected window")
+	}
+	g.toggleWindow("ag", quotaWinID(short))
+	g.togglePin("cx")
+	reload()
+	if !slices.Equal(g.wins["ag"], []string{"Gemini Models|5 hours"}) || !slices.Equal(g.pins, []string{"ag", "cx"}) {
+		t.Fatalf("lost explicit choices: %v %v", g.wins, g.pins)
 	}
 }
 

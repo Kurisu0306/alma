@@ -45,8 +45,9 @@ type quotaGlance struct {
 	pins []string // the accounts chosen for the foot, by id; nil until read
 	// wins are the windows chosen as an account's figures, by its id
 	// (quotaWinID); an account without any shows its tightest.
-	wins map[string][]string
-	read bool
+	wins     map[string][]string
+	read     bool
+	webSaved bool
 }
 
 // quotaFrom is what one computer's server said.
@@ -170,6 +171,9 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 			}
 			same := reflect.DeepEqual(f.accounts, r.Accounts)
 			f.accounts = r.Accounts
+			if webBuild && a.rc.parent == nil && f == a.sb.quota.from[""] {
+				a.sb.quota.webDefaultWeekly(f.accounts)
+			}
 			// Pending needs a frame too: it arms the next ask.
 			return !same || spun || f.pending
 		})
@@ -338,11 +342,49 @@ func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]stri
 	return out
 }
 
+// Web preferences only record explicit choices. An empty selection means
+// automatic, distinct from a browser that has never saved a choice.
+type webQuotaChoices struct {
+	Pins    []string
+	Windows map[string][]string
+}
+
+func (g *quotaGlance) readWebChoices(raw []byte) {
+	var c *webQuotaChoices
+	if json.Unmarshal(raw, &c) == nil && c != nil {
+		g.pins, g.wins = c.Pins, c.Windows
+		g.webSaved = true
+	}
+}
+
+func (g *quotaGlance) webDefaultWeekly(accounts []api.QuotaAccount) {
+	g.load()
+	if g.webSaved {
+		return
+	}
+	g.wins = nil
+	for _, q := range quotaChosen(quotaOrder(accounts), nil, nil) {
+		if quotaVendor(q) != "agy" || q.ID == "" {
+			continue
+		}
+		for _, w := range q.Windows {
+			if w.Group == "Gemini Models" && w.Name == "Weekly" && w.Text == "" && !w.Unlimited {
+				g.wins = map[string][]string{q.ID: {quotaWinID(w)}}
+				return
+			}
+		}
+	}
+}
+
 func (g *quotaGlance) load() {
 	if g.read {
 		return
 	}
 	g.read = true
+	if raw, ok := webPrefRead("quota.json"); ok {
+		g.readWebChoices(raw)
+		return
+	}
 	if raw, ok := cvLocalGet(quotaPinKey); ok {
 		_ = json.Unmarshal([]byte(raw), &g.pins)
 	}
@@ -363,6 +405,12 @@ func (g *quotaGlance) windows() map[string][]string {
 
 func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
 	g.pins, g.wins = pins, wins
+	g.webSaved = true
+	if webBuild {
+		raw, _ := json.Marshal(webQuotaChoices{pins, wins})
+		webPrefWrite("quota.json", raw)
+		return
+	}
 	raw, _ := json.Marshal(pins)
 	cvLocalSet(quotaPinKey, string(raw))
 	raw, _ = json.Marshal(wins)

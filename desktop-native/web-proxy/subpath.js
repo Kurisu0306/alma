@@ -31,27 +31,11 @@
         u.searchParams.get('path')?.startsWith('/mnt/data/')) return imageContext(u)
     return u.href
   }
-  // Alma's quota glance prioritizes unqualified window names. A " · " label
-  // keeps a window in the popover without competing for the sidebar figure.
   const quotas = location.origin + base + 'api/quotas'
   async function quotaDisplay(response) {
     if (response.status !== 200) return response
     try {
       const data = await response.clone().json()
-      let changed = false
-      for (const account of data.accounts) {
-        if (account.provider !== 'agy' || !Array.isArray(account.windows)) continue
-        const weekly = account.windows.find(w => w.group === 'Gemini Models' && w.name === 'Weekly')
-        if (!weekly || !Number.isFinite(weekly.used) || weekly.text || weekly.unlimited) continue
-        for (const w of account.windows) {
-          const group = w.group === 'Gemini Models' ? 'Gemini' :
-            w.group === 'Claude and GPT models' ? 'Claude/GPT' : w.group || 'Other'
-          const period = w.name === 'Weekly' ? '7d' : w.name === '5 hours' ? '5h' : w.name
-          w.name = w === weekly ? 'Gemini Weekly' : group + ' · ' + period
-          delete w.group
-        }
-        changed = true
-      }
       // The panel is drawn on a canvas. A text-only window is a native
       // detail line, excluded from the sidebar percentage calculation.
       const at = Number(response.headers.get('X-Alma-Quota-At'))
@@ -63,9 +47,8 @@
           (date.getMonth()+1)+'/'+date.getDate()+' '
         const text = at > 0 ? day+date.toTimeString().slice(0,8) : '待重试'
         last.windows.push({name:stale ? (at ? '上次刷新 · 待重试' : '刷新失败') : '上次刷新',text})
-        changed = true
+        return Response.json(data, {headers:{'Cache-Control':'no-store'}})
       }
-      if (changed) return Response.json(data, {headers:{'Cache-Control':'no-store'}})
     } catch { /* Preserve the original response on errors or schema changes. */ }
     return response
   }

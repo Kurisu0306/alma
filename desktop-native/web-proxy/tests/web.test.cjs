@@ -225,7 +225,7 @@ test('Mac editor handles physical Control, forward deletion, selection and line 
   for (const key of 'acvxz') assert.deepEqual(press(key,{metaKey:true}),[])
 })
 
-test('Antigravity shows Gemini weekly in the sidebar on load and refresh',async()=>{
+test('Antigravity preserves native quota groups and windows on load and refresh',async()=>{
   const codex = {provider:'codex',windows:[{name:'Weekly',used:32}]}
   const gemini = 'Gemini Models', other = 'Claude and GPT models'
   for (const used of [0,23,100]) {
@@ -240,10 +240,7 @@ test('Antigravity shows Gemini weekly in the sidebar on load and refresh',async(
     for (const input of ['/api/quotas',new Request('https://example.test/api/quotas/refresh?t=1',{method:'POST'})]) {
       const {accounts} = await (await window.fetch(input)).json()
       assert.deepEqual(accounts[0],codex)
-      const rows = accounts[1].windows
-      assert.deepEqual(rows.map(w=>w.name),['Claude/GPT · 5h','Claude/GPT · 7d','Gemini · 5h','Gemini Weekly'])
-      assert.equal(rows.filter(w=>!w.name.includes(' · ')).length,1)
-      assert.deepEqual(rows.map(({name,...rest})=>rest),windows.map(({name,group,...rest})=>rest))
+      assert.deepEqual(accounts[1].windows,windows)
     }
   }
 })
@@ -279,7 +276,7 @@ test('quota footer shows the last success, retains the date on stale results and
   const data = {accounts:[{provider:'agy',windows:[{group:'Gemini Models',name:'Weekly',used:38}]}]}
   const {window} = page('Linux',{fetch:async()=>Response.json(data,{headers})})
   const windows = async()=>(await (await window.fetch('/api/quotas')).json()).accounts[0].windows
-  assert.deepEqual(await windows(),[{name:'Gemini Weekly',used:38},{name:'上次刷新',text:'1/4 05:06:07'}])
+  assert.deepEqual(await windows(),[...data.accounts[0].windows,{name:'上次刷新',text:'1/4 05:06:07'}])
   headers['X-Alma-Quota-Stale']='1'
   assert.deepEqual((await windows())[1],{name:'上次刷新 · 待重试',text:'1/4 05:06:07'})
   delete headers['X-Alma-Quota-At']
