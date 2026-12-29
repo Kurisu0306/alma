@@ -45,9 +45,10 @@ type quotaGlance struct {
 	pins []string // the accounts chosen for the foot, by id; nil until read
 	// wins are the windows chosen as an account's figures, by its id
 	// (quotaWinID); an account without any shows its tightest.
-	wins     map[string][]string
-	read     bool
-	webSaved bool
+	wins                 map[string][]string
+	read                 bool
+	webSaved             bool
+	webWeekly, webWindow string // display default only, never an implicit pin
 }
 
 // quotaFrom is what one computer's server said.
@@ -171,9 +172,6 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 			}
 			same := reflect.DeepEqual(f.accounts, r.Accounts)
 			f.accounts = r.Accounts
-			if webBuild && a.rc.parent == nil && f == a.sb.quota.from[""] {
-				a.sb.quota.webDefaultWeekly(f.accounts)
-			}
 			// Pending needs a frame too: it arms the next ask.
 			return !same || spun || f.pending
 		})
@@ -357,19 +355,18 @@ func (g *quotaGlance) readWebChoices(raw []byte) {
 	}
 }
 
-func (g *quotaGlance) webDefaultWeekly(accounts []api.QuotaAccount) {
-	g.load()
-	if g.webSaved {
+func (g *quotaGlance) webDefaultWeekly(local bool, chosen []*api.QuotaAccount) {
+	g.webWeekly, g.webWindow = "", ""
+	if !local || g.webSaved {
 		return
 	}
-	g.wins = nil
-	for _, q := range quotaChosen(quotaOrder(accounts), nil, nil) {
+	for _, q := range chosen {
 		if quotaVendor(q) != "agy" || q.ID == "" {
 			continue
 		}
 		for _, w := range q.Windows {
-			if w.Group == "Gemini Models" && w.Name == "Weekly" && w.Text == "" && !w.Unlimited {
-				g.wins = map[string][]string{q.ID: {quotaWinID(w)}}
+			if strings.HasPrefix(strings.ToLower(w.Group), "gemini") && strings.EqualFold(w.Name, "Weekly") && w.Text == "" && !w.Unlimited {
+				g.webWeekly, g.webWindow = q.ID, quotaWinID(w)
 				return
 			}
 		}
@@ -403,6 +400,14 @@ func (g *quotaGlance) windows() map[string][]string {
 	return g.wins
 }
 
+func (g *quotaGlance) shownWindows(id string) []string {
+	wins := g.windows()[id]
+	if !g.webSaved && id != "" && id == g.webWeekly {
+		return []string{g.webWindow}
+	}
+	return wins
+}
+
 func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
 	g.pins, g.wins = pins, wins
 	g.webSaved = true
@@ -417,11 +422,20 @@ func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
 	cvLocalSet(quotaWinKey, string(raw))
 }
 
+// Another tab may have saved a choice since this view opened. Read at
+// edit time, keeping the in-memory choices when storage is unavailable.
+func (g *quotaGlance) editChoices() ([]string, map[string][]string) {
+	if webBuild {
+		g.read = false
+	}
+	return slices.Clone(g.pinned()), maps.Clone(g.windows())
+}
+
 // togglePin puts an account in the foot or takes it out, with the windows
 // chosen of it. The first one pinned keeps the accounts that already have a
 // window chosen: theirs were put there too.
 func (g *quotaGlance) togglePin(id string) {
-	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	pins, wins := g.editChoices()
 	if i := slices.Index(pins, id); i >= 0 {
 		pins = slices.Delete(pins, i, i+1)
 		delete(wins, id)
@@ -439,11 +453,11 @@ func (g *quotaGlance) togglePin(id string) {
 // toggleWindow makes a window one of its account's figures in the foot, or
 // no longer one. With accounts pinned, the account is pinned with it.
 func (g *quotaGlance) toggleWindow(id, win string) {
-	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	pins, wins := g.editChoices()
 	if wins == nil {
 		wins = map[string][]string{}
 	}
-	of := slices.Clone(wins[id])
+	of := slices.Clone(g.shownWindows(id))
 	if i := slices.Index(of, win); i >= 0 {
 		of = slices.Delete(of, i, i+1)
 	} else {
@@ -568,10 +582,14 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 	}
 	list := quotaOrder(f.accounts)
 	var marks []quotaShown
-	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
-		wins := g.windows()[q.ID]
+	chosen := quotaChosen(list, g.pinned(), g.windows())
+	if webBuild {
+		g.webDefaultWeekly(a.rc.parent == nil && f == g.from[""], chosen)
+	}
+	for _, q := range chosen {
+		wins := g.shownWindows(q.ID)
 		if figs := quotaFigures(q, wins); len(figs) > 0 {
-			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
+			marks = append(marks, quotaShown{q, figs, len(g.wins[q.ID]) > 0})
 		}
 	}
 	marks = quotaFit(marks, w-taken-2*quotaMarkPad, func(text string) float32 {
@@ -776,7 +794,7 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 			}
 			// The whole line is the window's pin; its mark stands under the
 			// account's own.
-			on := slices.Contains(g.windows()[q.ID], id)
+			on := slices.Contains(g.shownWindows(q.ID), id)
 			icon, label := sbIPin, i18n.T("sidebar.quota.pin", "Show in the sidebar")
 			if on {
 				icon, label = sbIPinFill, i18n.T("sidebar.quota.unpin", "Take out of the sidebar")

@@ -136,14 +136,19 @@ func TestWebQuotaWeekly(t *testing.T) {
 	short.Group, week.Group = "Gemini Models", "Gemini Models"
 	all := []api.QuotaAccount{quotaAcct("cx", "codex", week), quotaAcct("ag", "agy", short, week)}
 	g := &quotaGlance{read: true}
-	g.webDefaultWeekly(all[:1])
-	if len(g.wins) != 0 {
+	g.webDefaultWeekly(true, quotaOrder(all[:1]))
+	if len(g.shownWindows("ag")) != 0 {
 		t.Fatal("applied Gemini default to a different vendor")
 	}
-	g.webDefaultWeekly(all)
-	if got := quotaFigures(&all[1], g.wins["ag"]); len(got) != 1 || got[0].text != "77%" || len(g.pins) != 0 {
+	g.webDefaultWeekly(true, quotaOrder(all))
+	if got := quotaFigures(&all[1], g.shownWindows("ag")); len(got) != 1 || got[0].text != "77%" || len(g.pins) != 0 {
 		t.Fatalf("initial weekly figure: %+v, pins %v", got, g.pins)
 	}
+	g.webDefaultWeekly(false, quotaOrder(all))
+	if len(g.shownWindows("ag")) != 0 {
+		t.Fatal("local default leaked to a remote account with the same ID")
+	}
+	g.webDefaultWeekly(true, quotaOrder(all))
 	reload := func() {
 		t.Helper()
 		raw, err := json.Marshal(webQuotaChoices{g.pins, g.wins})
@@ -152,15 +157,21 @@ func TestWebQuotaWeekly(t *testing.T) {
 		}
 		g = &quotaGlance{read: true}
 		g.readWebChoices(raw)
-		g.webDefaultWeekly(all)
+		g.webDefaultWeekly(true, quotaOrder(all))
+	}
+	fresh := &quotaGlance{read: true}
+	fresh.webDefaultWeekly(true, quotaOrder(all))
+	fresh.togglePin("cx")
+	if !slices.Equal(fresh.pins, []string{"cx"}) || len(fresh.wins) != 0 {
+		t.Fatalf("implicit pin or window: %v %v", fresh.pins, fresh.wins)
 	}
 	g.toggleWindow("ag", quotaWinID(week))
-	g.webDefaultWeekly(all)
-	if len(g.wins) != 0 {
+	g.webDefaultWeekly(true, quotaOrder(all))
+	if len(g.shownWindows("ag")) != 0 {
 		t.Fatal("refresh restored a deselected window")
 	}
 	reload()
-	if len(g.wins) != 0 {
+	if len(g.shownWindows("ag")) != 0 {
 		t.Fatal("reload restored a deselected window")
 	}
 	g.toggleWindow("ag", quotaWinID(short))
