@@ -120,6 +120,7 @@ type Tab struct {
 // the TS nulls.
 type Pane struct {
 	ID          string
+	MachineID   string // permanent Core id, when known (a host can list a mesh)
 	WorkspaceID string
 	TabID       string
 	Cwd         string
@@ -375,7 +376,7 @@ func ParseSnapshot(v any) Snapshot {
 			}
 		}
 		s.Panes = append(s.Panes, Pane{
-			ID: id, WorkspaceID: ws, TabID: tab,
+			ID: id, MachineID: jstr(p, "machine_id"), WorkspaceID: ws, TabID: tab,
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: notPastePlaceholder(jstr(p, "terminal_title_stripped")),
 			TurnTitle: notPastePlaceholder(jstr(p, "turn_title")), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),

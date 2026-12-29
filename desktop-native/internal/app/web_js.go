@@ -23,10 +23,13 @@ var webDownloadURLHook func(url, filename string)
 func (a *App) WebContent() *ui.Content {
 	const key = "almaHerdrTerminalFocused"
 	js.Global().Set(key, false)
+	route := newWebHerdrRoute()
 	return ui.View(func(c *ui.Context) {
 		was := a.webTerm
 		a.webTerm = false
+		route.restore(a)
 		a.View(c)
+		route.remember(a)
 		if a.webTerm != was {
 			js.Global().Set(key, a.webTerm)
 		}

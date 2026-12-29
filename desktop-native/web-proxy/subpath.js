@@ -52,128 +52,6 @@
     } catch { /* Preserve the original response on errors or schema changes. */ }
     return response
   }
-  // Each browser tab owns a navigation bookmark. Never persist a terminal's
-  // contents or change Core's shared focus. A pane address may be recycled.
-  function rememberHerdr() {
-    const key = 'alma-web:herdr-route-v1:' + base
-    const prefs = 'alma-native:ui-prefs.json'
-    const panes = new Map()
-    let store, saved, active, seen, pending, restoreOrder, interacted = false
-    try {
-      store = window.sessionStorage
-      if (!store) return
-      saved = JSON.parse(store.getItem(key))
-    } catch { saved = null }
-    if (!store) return
-    function save(value) {
-      try {
-        if (value) store.setItem(key,JSON.stringify(value))
-        else store.removeItem(key)
-      } catch { /* Storage may be disabled. */ }
-    }
-    const identity = p => ({
-      pane:p.pane_id, tab:p.tab_id, workspace:p.workspace_id, machine:p.machine_id,
-      session:p.agent_session?.kind === 'id' ? p.agent_session.value : undefined
-    })
-    function target(rows) {
-      const same = p => p.machine_id === saved.machine && p.workspace_id === saved.workspace
-      const match = rows.find(p => same(p) && p.pane_id === saved.pane && p.tab_id === saved.tab &&
-        (!saved.session || identity(p).session === saved.session))
-      if (match || !saved.session) return match
-      const restarted = rows.filter(p => same(p) && identity(p).session === saved.session)
-      if (restarted.length === 1) return restarted[0]
-    }
-    function lastSeen(pane) {
-      try {
-        return JSON.parse(window.localStorage.getItem(prefs))?.['alma.herdr.activity.local']?.seen?.[pane]
-      } catch { return undefined }
-    }
-    function open(pane) {
-      if (!pane || !panes.has(pane)) return
-      pending = null
-      active = pane
-      seen = lastSeen(active)
-      save({...panes.get(active),herdr:true})
-      if (restoreOrder) {
-        window.setTimeout(restoreOrder,0)
-        restoreOrder = null
-      }
-    }
-    // Alma writes a final read marker when leaving a pane. Switching to a
-    // different pane also requests its chat, even in Terminal mode.
-    window.addEventListener('pagehide',() => {
-      if (!active || !panes.has(active)) return
-      save({...panes.get(active),herdr:lastSeen(active) === seen})
-    })
-    window.addEventListener('storage',e => {
-      if (active && e.key === prefs) seen = lastSeen(active)
-    })
-    const cancel = e => {
-      if (e.isTrusted) { interacted = true; pending = null }
-    }
-    for (const type of ['pointerdown','keydown','touchstart']) window.addEventListener(type,cancel,true)
-
-    function switchSidebar() {
-      if (!pending || !panes.has(pending) || active || interacted) return
-      pending = null
-      const t = document.querySelector('.mygo-window > textarea')
-      if (!t) return
-      // Use Alma's own "Switch sidebar" action, independent of sidebar size,
-      // zoom, language or whether the desired tab is visible in the list.
-      const mac = /Mac/.test(navigator.platform)
-      const init = {key:'A',code:'KeyA',keyCode:65,shiftKey:true,ctrlKey:!mac,metaKey:mac,
-        bubbles:true,cancelable:true}
-      for (const type of ['keydown','keyup']) t.dispatchEvent(new KeyboardEvent(type,init))
-    }
-    let initial = true
-    function watch(socket) {
-      let original
-      socket.addEventListener('close',() => { original = null },{once:true})
-      socket.addEventListener('message',e => {
-        if (typeof e.data !== 'string') return
-        try {
-          const msg = JSON.parse(e.data)
-          if (msg.type === 'snapshot_delta') {
-            original = null // Never replay a stale snapshot after a delta.
-            const list = msg.lists?.panes
-            for (const p of list?.upsert || []) panes.set(p.pane_id,identity(p))
-            for (const id of list?.remove || []) panes.delete(id)
-            return
-          }
-          const s = msg.snapshot
-          if (msg.type !== 'snapshot' || s?.version !== 'herdr-core' || !Array.isArray(s.panes)) return
-          original = null
-          panes.clear()
-          for (const p of s.panes) panes.set(p.pane_id,identity(p))
-          if (!initial) return
-          initial = false
-          if (!saved?.pane || interacted || active || location.search || location.hash) return
-          const p = target(s.panes)
-          if (!p) { save(null); return }
-          // The sidebar initially opens the most recently active pane. Give
-          // the saved pane priority for this Web client only. Keep all other
-          // panes in the snapshot so Alma never prunes their read markers.
-          const priority = s.panes.reduce((max,row) => row !== p && Number.isSafeInteger(row.last_active)
-            ? Math.max(max,row.last_active + 1) : max, Date.now())
-          if (!(p.last_active >= priority)) {
-            original = e.data
-            p.last_active = priority
-            Object.defineProperty(e,'data',{value:JSON.stringify(msg)})
-            restoreOrder = () => {
-              if (original && socket.readyState === 1)
-                socket.dispatchEvent(new MessageEvent('message',{data:original}))
-              original = null
-            }
-          }
-          if (!saved.herdr) return
-          pending = p.pane_id
-          window.requestAnimationFrame(()=>window.requestAnimationFrame(switchSidebar))
-        } catch { /* Keep the native client usable on protocol changes. */ }
-      })
-    }
-    return {open,watch}
-  }
-  const route = rememberHerdr()
   const fetch0 = window.fetch.bind(window)
   const autoQuota = location.origin + base + 'api/alma-web/quotas/'
   let quotaSeen = false
@@ -209,7 +87,6 @@
       if (query.get('limit') === '60' && (!query.has('since') || window.almaWebOutputs?.needsFocus(query.get('pane')))) {
         imagePane = query.has('machine') || query.has('computer') ? null : query.get('pane')
         imageBefore = query.get('before')
-        if (!imageBefore && imagePane) route?.open(imagePane)
       }
       if (window.almaWebOutputs) return window.almaWebOutputs.chat(result,query)
     }
@@ -251,10 +128,8 @@
     if (Impl) window[key] = new Proxy(Impl, {
       construct(target, [url, ...args]) {
         const socket = Reflect.construct(target,[underBase(url), ...args])
-        if (key === 'WebSocket' && (route || window.almaWebOutputs)) {
+        if (key === 'WebSocket' && window.almaWebOutputs) {
           const u = new URL(socket.url)
-          if (u.host === location.host && u.pathname === base + 'ws/herdr' &&
-              u.searchParams.get('client') === 'desktop' && !u.searchParams.has('machine')) route?.watch(socket)
           if (u.host === location.host && u.pathname === base + 'ws/herdr/chat')
             window.almaWebOutputs?.socket(socket,u)
         }

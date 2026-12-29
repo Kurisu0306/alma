@@ -4,7 +4,8 @@ This optional Linux deployment runs the native MyGo Web client from this checkou
 
 ## What the gateway changes
 
-- Web requests, WebSockets, file downloads and browser navigation work below a URL prefix. Each browser tab remembers its own Herdr view. The terminal adapter handles selection, clipboard and editing shortcuts.
+- Web requests, WebSockets, file downloads and browser navigation work below a URL prefix. The terminal adapter handles selection, clipboard and editing shortcuts.
+- The MyGo Web client remembers the Herdr page and chat or terminal mode in each tab's sessionStorage. On reload it checks the host, workspace and session against a live snapshot. A user action or an explicit URL takes priority. Only a unique session match may follow a changed pane address. Returning to Alma before refreshing keeps Alma open.
 - In a focused Codex terminal, open `/status` and switch to Session. Enter copies the session ID by default, or the selected row’s visible value. This Web shortcut requires the live panel to match the pane’s known session ID. General OSC 52 forwarding still needs server support.
 - The Web build uses Alma's own directory browser. The compatibility checker verifies the deployed Web assets against the release manifest and compares the running gateway’s WebAssembly hash. The gateway requires the local build and stops at startup if its loader or WASM is missing.
 - Outputs uses the existing list. Double-click, press Enter or use the eye icon to preview text and images. Workspace entries without browser filesystem metadata open in Files. Verified HTML opens in a sandboxed tab. The download action keeps the original bytes. Office documents and archives download for use in a local app.

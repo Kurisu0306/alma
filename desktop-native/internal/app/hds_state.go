@@ -299,6 +299,9 @@ type hdsState struct {
 	connSince              map[string]time.Time // per hostID: when connecting placeholder began (graceful degradation)
 	deleting               map[string]bool      // paneIDs whose DeletePane RPC is in flight (perceived latency)
 
+	// Keep /agents from auto-selecting a different pane while a tab reloads.
+	webRestoring bool
+
 	// The page.
 	followed string
 	held     *herdr.Pane // the pane as last seen (lastPane)

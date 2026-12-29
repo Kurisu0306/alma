@@ -41,7 +41,7 @@ func hdsEmpty(c *ui.Context, p *theme.Palette, icon *ui.SVG, spin bool, title, d
 func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	s := &a.hds
 	connecting := func() { hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "") }
-	if s.reg == nil {
+	if s.reg == nil || (s.webRestoring && a.cvRoute() == "/agents") {
 		s.shownPane = ""
 		connecting()
 		return
