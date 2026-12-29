@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {spawnSync,execFile} = require('node:child_process')
 const {createHash} = require('node:crypto')
-const {builds,assetHash,pickerPage} = require('./workspace-picker.cjs')
+const {webBuild} = require('./web-build.cjs')
 const {addLocalModels,options} = require('./local-models.cjs')
 const upgrades = require('./upgrade-report.cjs')
 const state = require('node:os').homedir()+'/.local/state/alma-web'
@@ -23,17 +23,6 @@ function save(data) {
   fs.writeFileSync(tmp,JSON.stringify(data,null,2)+'\n',{mode:0o600})
   fs.renameSync(tmp,report)
 }
-function lookup(hash, data = readReport()) {
-  const item = Array.isArray(data.releases) && data.releases.find(r => r?.hash === hash)
-  if (!item) return builds[hash]
-  if (data.webTests !== 'ok') return builds[hash]
-  const p = item.plan
-  const call = a => Array.isArray(a) && a.length === 4 && a[0] === 16 &&
-    a.every(n => Number.isInteger(n) && n >= 0 && n <= 255)
-  if (item.picker === 'ok' && Array.isArray(p) && p.length === 3 &&
-      Number.isSafeInteger(p[0]) && p[0] > 0 && call(p[1]) && call(p[2])) return p
-}
-
 function versions(status) {
   const active = status.version, next = status.autoUpdateStatus
   if (!validVersion(active)) throw Error('No active Alma version')
@@ -55,39 +44,28 @@ function inspect(version, dir=__dirname) {
   const info = {version, checked:now(), picker:'review', core:'pending',review:[]}
   try {
     const release=dir+'/.web-release.json', root=dir+'/dist/web'
-    if (fs.existsSync(release) || fs.existsSync(root)) {
-      const build=require('./web-build.cjs').webBuild(root)
-      const record=JSON.parse(fs.readFileSync(release,'utf8'))
-      const hash=build && assetHash(build.html)
-      if (!hash || !/^[a-f0-9]{40}$/.test(record.revision)) throw Error('Invalid local Web release')
-      const assets=Object.keys(record.sha256).filter(f=>f.startsWith('dist/web/'))
-      if (!assets.includes('dist/web/index.html') || !assets.includes('dist/web/alma.'+hash+'.wasm.gz'))
-        throw Error('Incomplete local Web manifest')
-      for (const file of assets) {
-        if (!/^dist\/web\/[\w.-]+$/.test(file) || !fs.lstatSync(dir+'/'+file).isFile() ||
-            createHash('sha256').update(fs.readFileSync(dir+'/'+file)).digest('hex')!==record.sha256[file])
-          throw Error('Local Web asset changed')
-      }
-      return {...info,local:record.revision,hash,picker:'ok'}
+    const {hash}=webBuild(root)
+    const record=JSON.parse(fs.readFileSync(release,'utf8'))
+    if (!hash || !/^[a-f0-9]{40}$/.test(record.revision)) throw Error('Invalid local Web release')
+    const assets=Object.keys(record.sha256).filter(f=>f.startsWith('dist/web/'))
+    if (!assets.includes('dist/web/index.html') || !assets.includes('dist/web/alma.'+hash+'.wasm.gz'))
+      throw Error('Incomplete local Web manifest')
+    for (const file of assets) {
+      if (!/^dist\/web\/[\w.-]+$/.test(file) || !fs.lstatSync(dir+'/'+file).isFile() ||
+          createHash('sha256').update(fs.readFileSync(dir+'/'+file)).digest('hex')!==record.sha256[file])
+        throw Error('Local Web asset changed')
     }
-    const web = packageDir(version) + '/resources/web/'
-    const html = fs.readFileSync(web+'index.html','utf8')
-    const hash = info.hash = assetHash(html)
-    if (!hash || !html.includes('<head>')) throw Error('Web loader changed')
-    const plan = require('./picker-plan.cjs').planFor(web+'alma.'+hash+'.wasm.gz',hash,info.review)
-    if (pickerPage(html,()=>plan) === html) throw Error('No Web hook')
-    info.plan = plan
-    info.picker = 'ok'
+    return {...info,local:record.revision,hash,picker:'ok'}
   } catch (e) {
     info.reason = e.message.slice(0,160)
   }
   return info
 }
 
-async function get(route, mode = 'json') {
+async function get(route) {
   const response = await fetch(home+route,{redirect:'error',signal:AbortSignal.timeout(5000)})
   if (!response.ok) throw Error('API unavailable')
-  return response[mode]()
+  return response.json()
 }
 async function live(active) {
   const checks = {}
@@ -97,7 +75,7 @@ async function live(active) {
   }
   await Promise.all([
     test('web',async()=>{
-      if (!active.local) return active.hash && assetHash(await get('/','text')) === active.hash
+      if (!active.local || !active.hash) return false
       const res=await fetch('http://127.0.0.1:23002/',{redirect:'error',signal:AbortSignal.timeout(5000)})
       await res.body?.cancel()
       return res.ok && res.headers.get('x-alma-web-build')===active.hash
@@ -169,7 +147,7 @@ function summary(data) {
     '  live='+ (issues.length ? 'review('+issues.join(',')+')' : 'ok')+
     '  web-tests='+data.webTests+'  agents='+data.agents]
   for (const [i,r] of data.releases.entries())
-    lines.push('  '+(i ? 'staged' : 'active')+' '+r.version+'  folder='+(r.local ? r.picker+'  web='+r.local.slice(0,12) : r.hash && lookup(r.hash,data) ? 'ok' : 'review')+
+    lines.push('  '+(i ? 'staged' : 'active')+' '+r.version+'  folder='+(r.local ? r.picker+'  web='+r.local.slice(0,12) : 'review')+
       '  isolated-core='+r.core+(r.review?.length ? '  review='+r.review.join(',') : '')+
       (r.reason ? '  '+r.reason : ''))
   const latest = upgrades.latest(data)
@@ -199,7 +177,7 @@ async function check(force) {
   })} : old
   // Preserve the last confirmed version until every check finishes. Interrupted
   // upgrades are retried and only the final report is visible to clients.
-  if (!changed && fs.existsSync(__dirname+'/.web-release.json')) {
+  if (!changed) {
     data.releases=data.releases.map(item=>({...inspect(item.version),core:item.core}))
   }
   data.upgrade = previous
@@ -251,7 +229,7 @@ function watch() {
   setInterval(tick,60000).unref()
 }
 
-module.exports = {watch,lookup,versions,summary,needsCheck,inspect,latestReport:()=>upgrades.latest(readReport())}
+module.exports = {watch,versions,summary,needsCheck,inspect,latestReport:()=>upgrades.latest(readReport())}
 if (require.main === module) {
   process.umask(0o077)
   if (process.argv[2] === 'status') console.log(summary(readReport()))

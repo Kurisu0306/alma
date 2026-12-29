@@ -16,6 +16,7 @@ test('only named Web assets are served, with decoded and packed WASM paths',asyn
   fs.writeFileSync(path.join(tmp,wasm+'.gz'),gzip)
   fs.writeFileSync(path.join(tmp,'unlisted.12345678aabb.js'),'local')
   const web=webBuild(tmp)
+  assert.equal(web.hash,"12345678aabb")
   const server=http.createServer((req,res)=>{
     if (!web.serve(req,res)) res.writeHead(404).end()
   })
@@ -30,4 +31,13 @@ test('only named Web assets are served, with decoded and packed WASM paths',asyn
   assert.deepEqual(Buffer.from(await packed.arrayBuffer()),gzip)
   for (const file of ['index.html','unlisted.12345678aabb.js','url','.web-password.scrypt',wasm+'.gz'])
     assert.equal((await fetch(base+file)).status,404)
+})
+
+test('the gateway requires its own build and the exact WASM named by the loader',t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'alma-loader-'))
+  t.after(()=>fs.rmSync(tmp,{force:true,recursive:true}))
+  assert.throws(()=>webBuild(path.join(tmp,'missing')))
+  fs.writeFileSync(path.join(tmp,'index.html'),'<head>const wasm = "alma.abcdef123456.wasm"; "other.abcdef123456.wasm"</head>')
+  fs.writeFileSync(path.join(tmp,'other.abcdef123456.wasm'),'unused')
+  assert.throws(()=>webBuild(tmp),/Incomplete Web build/)
 })

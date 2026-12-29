@@ -42,8 +42,8 @@ def install(dest):
     files = [Path(name) for name in git("ls-files").splitlines()
              if (name.startswith("bin/") or name.endswith((".js", ".cjs", ".py"))) and name != "deploy.py"]
     manifest, link = dest / ".web-release.json", dest / "dist/web"
-    if manifest.exists():
-        verify(dest)
+    previous = verify(dest)["sha256"] if manifest.exists() else {}
+    retired = ("picker-plan.cjs", "workspace-picker.cjs", "tests/workspace-picker.test.cjs")
     if link.exists() and not link.is_symlink():
         raise SystemExit("Existing dist/web is not a managed link")
     for folder in ["dist", "backup", "tests", "bin"]:
@@ -61,6 +61,16 @@ def install(dest):
     try:
         with tempfile.TemporaryDirectory(dir=dest) as stage:
             stage = Path(stage)
+            # Retire only verified files from the previous managed release.
+            for name in retired:
+                if name not in previous:
+                    continue
+                path = dest / name
+                if path.is_symlink() or digest(path) != previous[name]:
+                    raise ValueError(f"Unexpected retired file {name}")
+                (backup / name).parent.mkdir(parents=True, exist_ok=True)
+                os.replace(path, backup / name)
+                replaced.append(name)
             for name in files:
                 path = dest / name
                 if path.is_symlink() or (SRC / name).is_symlink():

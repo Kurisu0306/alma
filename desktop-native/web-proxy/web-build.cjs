@@ -6,9 +6,9 @@ const path=require('node:path')
 const {pipeline}=require('node:stream')
 const types={wasm:'application/wasm',js:'text/javascript',ttf:'font/ttf',bin:'application/octet-stream',wav:'audio/wav'}
 function webBuild(dir) {
-  if (!fs.existsSync(dir)) return
   const root=fs.realpathSync(dir)
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8')
+  const hash=html.match(/const wasm = "alma\.([0-9a-f]{12})\.wasm"/)?.[1]
   const assets=new Map()
   for (const file of fs.readdirSync(root)) {
     const match=/^([a-z0-9_-]+\.[0-9a-f]{12}\.(wasm|js|ttf|bin|wav))(\.gz)?$/i.exec(file)
@@ -17,8 +17,8 @@ function webBuild(dir) {
     if (!info.isFile()) throw Error('Unexpected Web asset')
     assets.set('/'+match[1],{full,size:info.size,type:types[match[2]],gzip:!!match[3]})
   }
-  if (!html.includes('<head>') || ![...assets.keys()].some(f=>f.endsWith('.wasm'))) throw Error('Incomplete Web build')
-  return {html,serve(req,res) {
+  if (!html.includes('<head>') || !hash || !assets.has('/alma.'+hash+'.wasm')) throw Error('Incomplete Web build')
+  return {html,hash,serve(req,res) {
     const [key,query]=req.url.split('?')
     const asset=assets.get(key)
     if (!asset || !['GET','HEAD'].includes(req.method)) return false

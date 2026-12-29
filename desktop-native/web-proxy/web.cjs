@@ -8,7 +8,6 @@ const outputLinks = require('./output-links.cjs')
 const {addLocalModels,options} = require('./local-models.cjs')
 const {codexReplies} = require('./codex-replies.cjs')
 const {codexSessionModel} = require('./codex-models.cjs')
-const {pickerPage,assetHash} = require('./workspace-picker.cjs')
 const {quotaMode,quotaService} = require('./quota-refresh.cjs')
 const getQuota = quotaService()
 const build = require('./web-build.cjs').webBuild(__dirname+'/dist/web')
@@ -104,12 +103,10 @@ const server = http.createServer((req,res) => {
   }
   const home = req.method==='GET' && req.url.split('?')[0]==='/'
   const html = {'Content-Type':'text/html; charset=utf-8'}
-  if (home && build) res.setHeader('X-Alma-Web-Build',assetHash(build.html) || 'unknown')
+  if (home) res.setHeader('X-Alma-Web-Build',build.hash)
   if(!valid(req)) return home ? send(res,200,login,{...html,'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}) : send(res,401,'请刷新页面并登录')
-  if (build) {
-    if (home) return send(res,200,build.html.replace('<head>',()=>'<head><script>'+shim+'</script>'),html)
-    if (build.serve(req,res)) return
-  }
+  if (home) return send(res,200,build.html.replace('<head>',()=>'<head><script>'+shim+'</script>'),html)
+  if (build.serve(req,res)) return
   if (req.method === 'GET' && req.url === '/api/alma-web/upgrade-report') {
     return send(res,200,JSON.stringify(compat.latestReport()),{'Content-Type':'application/json; charset=utf-8'})
   }
@@ -161,20 +158,6 @@ const server = http.createServer((req,res) => {
     const q=new URL(req.url,'http://localhost').searchParams
     const agent=q.get('agent')
     if(['agy','codex'].includes(agent) && !q.has('computer') && !q.has('machine')) return agentModels(req,res,agent,q)
-  }
-  if(home) {
-    // Read the active package's index on every visit so updates can change asset hashes.
-    http.get('http://127.0.0.1:23001/', up => {
-      let buf=''
-      up.setEncoding('utf8')
-      up.on('data',chunk=>{buf+=chunk})
-      up.on('end',()=>{
-        if(up.statusCode!==200 || !buf.includes('<head>')) return send(res,503,'Alma 正在切换版本，请稍后刷新')
-        send(res,200,pickerPage(buf,compat.lookup).replace('<head>',()=>'<head><script>'+shim+'</script>'),html)
-      })
-      up.on('error',()=>res.destroy())
-    }).on('error',()=>send(res,503,'Alma 正在启动，请稍后刷新'))
-    return
   }
   proxy.web(req,res)
 })
