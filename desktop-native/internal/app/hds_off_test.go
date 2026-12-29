@@ -236,7 +236,8 @@ func TestHdsSwitchKeysFromAField(t *testing.T) {
 	if r := a.cvRoute(); !herdr.IsAgentsPath(r) {
 		t.Errorf("⌘⇧A, bound elsewhere, still switched to %q", r)
 	}
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyH)
+	// The custom binding spells out Cmd (Super). ui.Cmd is Ctrl on Linux.
+	tt.Key(ui.Super|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if r := a.cvRoute(); herdr.IsAgentsPath(r) {
 		t.Errorf("the new binding stayed on %q", r)
