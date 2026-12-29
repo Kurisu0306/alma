@@ -44,11 +44,12 @@ function inspect(version, dir=__dirname) {
   const info = {version, checked:now(), picker:'review', core:'pending',review:[]}
   try {
     const release=dir+'/.web-release.json', root=dir+'/dist/web'
-    const {hash}=webBuild(root)
+    const {hash,loader}=webBuild(root)
     const record=JSON.parse(fs.readFileSync(release,'utf8'))
     if (!hash || !/^[a-f0-9]{40}$/.test(record.revision)) throw Error('Invalid local Web release')
     const assets=Object.keys(record.sha256).filter(f=>f.startsWith('dist/web/'))
-    if (!assets.includes('dist/web/index.html') || !assets.includes('dist/web/alma.'+hash+'.wasm.gz'))
+    if (!assets.includes('dist/web/index.html') || !assets.includes('dist/web/'+loader) ||
+         !assets.includes('dist/web/alma.'+hash+'.wasm.gz'))
       throw Error('Incomplete local Web manifest')
     for (const file of assets) {
       if (!/^dist\/web\/[\w.-]+$/.test(file) || !fs.lstatSync(dir+'/'+file).isFile() ||

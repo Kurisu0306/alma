@@ -44,7 +44,7 @@ test('local builds verify the deployed release and never need an upstream picker
   const hash='123456789abc', name='alma.'+hash+'.wasm'
   fs.mkdirSync(dir+'/dist/web',{recursive:true})
   const record={revision:'a'.repeat(40),sha256:{}}
-  for (const [file,data] of [['index.html','<head>const wasm = "'+name+'"</head>'],[name+'.gz','test']]) {
+  for (const [file,data] of [['index.html','<head>const wasm = "'+name+'"<script src="wasm_exec.123456789abc.js"></script></head>'],['wasm_exec.123456789abc.js','runtime'],[name+'.gz','test']]) {
     fs.writeFileSync(dir+'/dist/web/'+file,data)
     record.sha256['dist/web/'+file]=crypto.createHash('sha256').update(data).digest('hex')
   }

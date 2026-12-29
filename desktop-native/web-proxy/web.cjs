@@ -101,7 +101,8 @@ const server = http.createServer((req,res) => {
     })
     return
   }
-  const home = req.method==='GET' && req.url.split('?')[0]==='/'
+  const route = req.url.split('?')[0]
+  const home = req.method==='GET' && (route==='/' || route==='/index.html')
   const html = {'Content-Type':'text/html; charset=utf-8'}
   if (home) res.setHeader('X-Alma-Web-Build',build.hash)
   if(!valid(req)) return home ? send(res,200,login,{...html,'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"}) : send(res,401,'请刷新页面并登录')
