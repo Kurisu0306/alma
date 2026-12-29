@@ -246,6 +246,8 @@ type hdcPaneSt struct {
 	screenAsk bool
 	// Codex can keep working with a separate queue of questions.
 	codexFollowUp bool
+	codexAskID    string // latest async question in the current turn
+	codexReplies  map[string]hdcCodexReply
 	// boxShows: an agy said blocked shows its input box, so nothing waits
 	// on the person (hdc_screenask.go).
 	boxShows bool

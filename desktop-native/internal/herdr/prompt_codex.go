@@ -51,7 +51,7 @@ func CodexFollowUp(plain string) *PendingPrompt {
 			if len(tail) > 0 && isRule(tail[0]) {
 				tail = tail[1:]
 			}
-			if len(tail) == 0 || len(tail) > 6 || !strings.HasPrefix(tail[0], "›") || hintRow(tail) >= 0 {
+			if len(tail) == 0 || len(tail) > 6 || !codexComposer(tail[0]) || hintRow(tail) >= 0 {
 				return nil
 			}
 			count := match[1]
@@ -92,7 +92,12 @@ func CodexFollowUp(plain string) *PendingPrompt {
 	}
 	question := ""
 	for i, line := range body {
-		if m := rePromptOption.FindStringSubmatch(line); m != nil {
+		// Normalize only the option cursor, never the title or labels.
+		option := line
+		if rest, ok := strings.CutPrefix(line, "» "); ok {
+			option = "› " + rest
+		}
+		if m := rePromptOption.FindStringSubmatch(option); m != nil {
 			if m[3] != chatItoa(len(p.Options)+1) || m[4] == "" {
 				return nil
 			}
@@ -119,4 +124,10 @@ func CodexFollowUp(plain string) *PendingPrompt {
 	}
 	p.Question = &question
 	return p
+}
+
+// Codex can use either chevron. The queued question still sits above
+// the main composer in both modes.
+func codexComposer(line string) bool {
+	return strings.HasPrefix(line, "›") || line == "»" || strings.HasPrefix(line, "» ")
 }

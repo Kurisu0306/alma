@@ -976,7 +976,7 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			})
 			if prompt != nil && prompt.CodexFollowUp && len(prompt.Options) == 0 {
 				if hdcPrimaryBtn(c.Key("reply"), p, i18n.T("chat.reply.action", "Reply"), pr.submitting, pr.submitting).Clicked() && !pr.submitting && !pr.ghost {
-					a.hdcOpenCodexQueue(ps, prompt)
+					a.hdcOpenCodexQueue(ps, prompt, nil)
 				}
 			}
 			if prompt != nil && prompt.Cancel {

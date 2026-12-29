@@ -72,12 +72,21 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// until the transcript has it.
 	if k := pane.ID + "\x00" + pane.SessionID; ps.effects["echo-session"] == nil || ps.effects["echo-session"].dep != k {
 		ps.echoes = nil
+		ps.codexReplies = nil
 		ps.effects["echo-session"] = &hdcEffect{dep: k}
 	}
 	items := herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes)
 
 	var subagents []herdr.ChatItem
+	var lastAsk string
+	ps.codexAskID = ""
 	for i := range items {
+		if items[i].Kind == herdr.KindUser && !items[i].Queued {
+			ps.codexAskID = ""
+		}
+		if t := items[i].Tool; t != nil && t.Name == "request_user_input_async" && !t.IsError {
+			lastAsk, ps.codexAskID = t.ID, t.ID
+		}
 		if hdcIsRunningSubagent(&items[i]) {
 			subagents = append(subagents, items[i])
 		}
@@ -85,6 +94,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if len(subagents) == 0 {
 		ps.subShown = false
 	}
+	a.hdcCodexReplies(ps, lastAsk)
 	a.hdcSubagentActivityEffect(ps, subagents)
 	a.hdcSwarmEffect(ps)
 

@@ -203,7 +203,7 @@ func (a *App) hdcPromptEsc(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
 
 // Open the queue only on request: moving focus in a shared terminal while
 // someone else types could turn their next message into an answer.
-func (a *App) hdcOpenCodexQueue(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
+func (a *App) hdcOpenCodexQueue(ps *hdcPaneSt, seen *herdr.PendingPrompt, opened func(*herdr.PendingPrompt)) {
 	gen, sel := ps.prompt.gen, ps.sel
 	ps.prompt.submitting = true
 	go func() {
@@ -224,8 +224,25 @@ func (a *App) hdcOpenCodexQueue(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
 			})
 			return
 		}
-		if hdcSleep(ctx, 150*time.Millisecond) {
-			a.hdcPromptReread(ctx, ps, gen)
+		// A remote PTY can still show the collapsed queue on the first read.
+		for _, delay := range []time.Duration{150, 300, 600, 1000} {
+			if !hdcSleep(ctx, delay*time.Millisecond) {
+				return
+			}
+			now, ok := a.hdcPromptRereadPrompt(ctx, ps, gen)
+			if !ok || now == nil || (now.CodexFollowUp && len(now.Options) == 0) {
+				continue
+			}
+			if opened != nil {
+				a.update(func() {
+					if ps.prompt.gen == gen && ps.prompt.mounted && ps.effects["prompt-watch"] != nil &&
+						ps.sel.Pane.ID == sel.Pane.ID && ps.sel.Pane.SessionID == sel.Pane.SessionID &&
+						herdr.IsSameAsk(ps.prompt.prompt, now) {
+						opened(now)
+					}
+				})
+			}
+			return
 		}
 	}()
 }

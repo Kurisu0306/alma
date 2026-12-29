@@ -21,8 +21,8 @@ func hdcIsAsk(t *herdr.ToolCall) bool {
 }
 
 // Codex reports {"accepted":true} as soon as it queues these messages.
-// Show their contents in history without claiming they're answered or
-// still pending. The terminal queue owns the live Reply action.
+// Acceptance is separate from a reply. Only the live terminal queue
+// authorizes interaction with a question in the transcript.
 func hdcCodexNotices(t *herdr.ToolCall) []api.Question {
 	if t == nil || t.IsError {
 		return nil
@@ -53,22 +53,6 @@ func hdcCodexNotices(t *herdr.ToolCall) []api.Question {
 		return out
 	}
 	return nil
-}
-
-func hdcCodexNoticeCard(c *ui.Context, p *theme.Palette, id string, questions []api.Question) {
-	ui.Column(c.Key("codex-notice:"+id)).FillWidth().Gap(10).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Padding(12, 14).Children(func() {
-		for i, q := range questions {
-			ui.Column(c.Key(i)).FillWidth().Gap(5).Children(func() {
-				ui.Text(c, q.Question).FontSize(13.5).FontWeight(600).LineHeight(1.4).TextColor(p.Foreground).FillWidth().TextAlign(ui.Start).Selectable()
-				for j, o := range q.Options {
-					ui.Row(c.Key(j)).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-						ui.Text(c, itoa(j+1)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-						ui.Text(c, o.Label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).MinWidth(0).TextAlign(ui.Start).Selectable()
-					})
-				}
-			})
-		}
-	})
 }
 
 // hdcAskQuestions is the call's questions, in order.

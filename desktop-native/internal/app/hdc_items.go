@@ -1506,7 +1506,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 		return
 	}
 	if questions := hdcCodexNotices(t); len(questions) > 0 {
-		hdcCodexNoticeCard(c, p, t.ID, questions)
+		a.hdcCodexNoticeCard(c, p, ps, t.ID, questions)
 		return
 	}
 	if hdcIsAsk(t) && a.hdcAskCard(c, p, t) {
