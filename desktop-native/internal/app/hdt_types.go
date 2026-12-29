@@ -23,6 +23,7 @@ type hdtPane struct {
 	ID          string
 	Agent       string
 	AgentStatus string
+	SessionID   string
 	Remote      bool
 	// Scrollback is the lines herdr keeps above the screen (nil unknown).
 	Scrollback *int

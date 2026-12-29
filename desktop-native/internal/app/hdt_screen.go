@@ -1132,6 +1132,14 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if st.composing != "" {
 			return false
 		}
+		if webBuild && ev.Key == ui.KeyEnter && ev.Mods == 0 {
+			if text := st.codexStatusCopy(pane); text != "" {
+				if !ev.Repeat {
+					a.webCopyStatus(st, text)
+				}
+				return true
+			}
+		}
 		if st.clipKey(ev) {
 			return true
 		}

@@ -6,6 +6,8 @@ import (
 	"syscall/js"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // webBuild: the app runs in a browser tab served by alma-server (main_js.go).
@@ -103,4 +105,31 @@ func webOutputHistory(pane string, known int) (result string) {
 		return o.Call("history", pane, known).String()
 	}
 	return ""
+}
+
+// Write during the key gesture. A denied clipboard permission must not
+// leave a misleading success message on the terminal.
+func (a *App) webCopyStatus(st *hdtScreenState, text string) {
+	cb := js.Global().Get("navigator").Get("clipboard")
+	if !cb.Truthy() || cb.Get("writeText").Type() != js.TypeFunction {
+		st.built.services.WriteClipboard(text) // MyGo's plain HTTP fallback
+		return
+	}
+	var ok, fail js.Func
+	finish := func(success bool) js.Func {
+		return js.FuncOf(func(js.Value, []js.Value) any {
+			ok.Release()
+			fail.Release()
+			a.update(func() {
+				if success {
+					a.showToast(i18n.T("common.copied", "Copied"))
+				} else {
+					a.showError(i18n.T("common.copyError", "Copy error"))
+				}
+			})
+			return nil
+		})
+	}
+	ok, fail = finish(true), finish(false)
+	cb.Call("writeText", text).Call("then", ok, fail)
 }
