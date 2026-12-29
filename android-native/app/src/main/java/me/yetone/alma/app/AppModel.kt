@@ -92,7 +92,7 @@ class AppModel private constructor(
         /** What a computer says about chats an aside does not show. */
         val ASIDE_SKIPS = setOf(
             "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-            "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted",
+            "legion_changed", "board_changed", "card_share_updated", "workspace_created", "workspace_updated", "workspace_deleted",
         )
         /** A drop this soon after coming to the foreground is expected. */
         const val RESUME_DROP_WINDOW_MS = 10_000L
@@ -126,6 +126,8 @@ class AppModel private constructor(
     private var approvalJob: Job? = null
     /** Tool calls (a Bash command, say) waiting on the user's OK, newest last. */
     var pendingApprovals by mutableStateOf<List<PendingApproval>>(emptyList()); private set
+    /** What Alma's own chats may do without asking. */
+    val toolModes = me.yetone.alma.chat.ToolModes()
     var agents by mutableStateOf<AgentsModel?>(null); private set
     /** The agents on every other paired computer, kept connected beside the
      *  one on screen: the agents page lists them all together, and each
@@ -237,6 +239,10 @@ class AppModel private constructor(
     var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
     /** The GTD layout's labels (GET /api/thread-labels). */
     var threadLabels by mutableStateOf<List<me.yetone.alma.chat.ThreadLabel>>(emptyList()); private set
+    /** Smart Classification state (/api/smart-categories). */
+    var smartCategories by mutableStateOf(me.yetone.alma.threads.SmartCategoriesState.Empty); private set
+    var smartCategoriesLoaded by mutableStateOf(false); private set
+    private var smartAutoTriggered = false
 
     var pendingPairingLink by mutableStateOf<PairingLink?>(null)
 
@@ -603,6 +609,7 @@ class AppModel private constructor(
         }
         PairingStore.remove(id)
         PairingScoped.forget(id)
+        me.yetone.alma.chat.CardShareStore.reset(id)
         me.yetone.alma.agents.AgentCache.forPairing(id)?.clear()
         me.yetone.alma.chat.ThreadCache.forPairing(id)?.clear()
         pairings = PairingStore.loadAll()
@@ -624,6 +631,9 @@ class AppModel private constructor(
         settingsFresh = false
         workspaces = emptyList()
         threadLabels = emptyList()
+        smartCategories = me.yetone.alma.threads.SmartCategoriesState.Empty
+        smartCategoriesLoaded = false
+        smartAutoTriggered = false
         threadsLoaded = false
         trash = null
         trashUnsupported = false
@@ -642,6 +652,8 @@ class AppModel private constructor(
         newReplies.reset()
         personalRuns.reset()
         boards.reset()
+        me.yetone.alma.chat.CardShareStore.reset(null)
+        pairing?.id?.let { me.yetone.alma.chat.CardShareStore.invalidateLoaded(it) }
         requestedThreadId = null
         requestedPush = false
         composerIntent = null
@@ -770,6 +782,7 @@ class AppModel private constructor(
         approvalSocket = null
         pendingQuestions = emptyList()
         pendingApprovals = emptyList()
+        toolModes.clear()
         return CoroutineScope(Dispatchers.IO).launch {
             runCatching { s?.stop() }
             runCatching { q?.stop() }
@@ -1365,7 +1378,7 @@ class AppModel private constructor(
      * Asks the computer every two seconds until it is back from the restart:
      * nothing else would. Through the relay the phone's own link may outlive
      * the computer's restart, so no connect or resume comes to ask again, and
-     * Settings said "Restarting to Update…" beside the old version long after
+     * Settings said "Restarting to update…" beside the old version long after
      * the computer was back on the new one.
      */
     private fun followDesktopRestart(restart: DesktopRestart) {
@@ -1633,6 +1646,81 @@ class AppModel private constructor(
     suspend fun refreshThreads() {
         listFetches.run(ListFetch.Refresh) { fetchList(it) }
         scope.launch { refreshActiveLeads() }
+    }
+
+    fun resetSmartAutoTrigger() {
+        smartAutoTriggered = false
+    }
+
+    suspend fun loadSmartCategories(autoClassify: Boolean = false) {
+        val api = api ?: return
+        try {
+            val state = api.smartCategories()
+            smartCategories = state
+            smartCategoriesLoaded = true
+            if (autoClassify && !smartAutoTriggered && !state.running && state.errorCode != "no_tool_model") {
+                val activeIds = threads.asSequence().filter { !it.isArchived && !it.isHidden }.map { it.id }.toList()
+                if (state.hasUnassigned(activeIds)) {
+                    smartAutoTriggered = true
+                    classifySmartCategories("incremental")
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    suspend fun classifySmartCategories(mode: String = "recluster") {
+        val api = api ?: return
+        smartCategories = smartCategories.copy(running = true, error = "", errorCode = "")
+        try {
+            smartCategories = api.classifySmartCategories(mode, me.yetone.alma.threads.smartClassifyLanguageTag())
+            smartCategoriesLoaded = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            smartCategories = smartCategories.copy(
+                running = false,
+                error = me.yetone.alma.support.ErrorText.of(e, e.message ?: "Smart classification failed."),
+                errorCode = "failed",
+            )
+        }
+    }
+
+    suspend fun assignSmartCategory(threadId: String, categoryId: String) {
+        val api = api ?: return
+        try {
+            smartCategories = api.assignSmartCategory(threadId, categoryId)
+            smartCategoriesLoaded = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    suspend fun renameSmartCategory(id: String, name: String) {
+        val api = api ?: return
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        try {
+            smartCategories = api.renameSmartCategory(id, trimmed)
+            smartCategoriesLoaded = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    suspend fun removeSmartCategory(id: String) {
+        val api = api ?: return
+        try {
+            smartCategories = api.removeSmartCategory(id)
+            smartCategoriesLoaded = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
     }
 
     fun isThreadWorking(thread: ChatThread): Boolean =
@@ -2703,6 +2791,7 @@ class AppModel private constructor(
                 pendingQuestions = list
             }
             is HandoffEvent.Resolved -> pendingQuestions = pendingQuestions.filter { it.requestId != e.requestId }
+            is HandoffEvent.Mode -> {}
         }
     }
 
@@ -2756,9 +2845,13 @@ class AppModel private constructor(
         return me.yetone.alma.chat.composerApprovals(pendingApprovals, threadId) { t -> t in runThreads || threads.any { it.id == t && it.isBackgroundRun } }
     }
 
-    private fun handleApproval(e: HandoffEvent) {
+    @androidx.annotation.VisibleForTesting
+    internal fun handleApproval(e: HandoffEvent) {
         when (e) {
-            is HandoffEvent.Connected -> scope.launch { refreshPendingApprovals() }
+            is HandoffEvent.Connected -> {
+                scope.launch { refreshPendingApprovals() }
+                toolModes.connected()
+            }
             is HandoffEvent.Show -> {
                 val a = PendingApproval.from(e.request) ?: return
                 val list = pendingApprovals.toMutableList()
@@ -2770,6 +2863,7 @@ class AppModel private constructor(
                 PushCenter.removeApproval(e.requestId)
                 pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
             }
+            is HandoffEvent.Mode -> me.yetone.alma.chat.ToolMode.of(e.mode)?.let { if (e.threadId.isEmpty()) toolModes.heardDefault(it) else toolModes.heard(e.threadId, it) }
         }
     }
 
@@ -3020,6 +3114,7 @@ class AppModel private constructor(
             }
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
+            "card_share_updated" -> me.yetone.alma.chat.CardShareStore.applyEvent(e.data, computer = pairing?.id)
             // Read on another device: not a new reply here any more.
             "thread_read" -> e.threadId?.let { PushCenter.removeReply(it); newReplies.readElsewhere(it) }
             // A pat on her face from another device (PersonalPats).
@@ -3030,6 +3125,10 @@ class AppModel private constructor(
             }
             // An operation moved on (a member's state, a question, the spend): the squad bars refetch.
             "legion_changed" -> legionTick++
+            "smart_categories_updated" -> {
+                smartCategories = me.yetone.alma.threads.SmartCategoriesState.from(e.data)
+                smartCategoriesLoaded = true
+            }
             "workspace_created", "workspace_updated", "workspace_deleted" -> scope.launch { refreshWorkspaces() }
         }
         e.threadId?.let { threadModels[it]?.handle(e) }

@@ -64,6 +64,8 @@ final class AppModel {
     private(set) var pendingQuestions: [PendingQuestion] = []
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
     private(set) var pendingApprovals: [PendingApproval] = []
+    /// What Alma's own chats may do without asking.
+    let toolModes = ToolModes()
     /// One refresh of each pending list in flight at a time: a trigger that
     /// lands meanwhile asks for one more round, and the `show` / `resolved`
     /// frames that arrive meanwhile are kept to replay over the fetched
@@ -226,6 +228,11 @@ final class AppModel {
     }
     /// The GTD layout's labels (GET /api/thread-labels).
     private(set) var threadLabels: [ThreadLabel] = []
+    /// The Smart layout's AI-generated categories (GET /api/smart-categories).
+    private(set) var smartCategories = SmartCategoriesState.empty
+    private(set) var smartCategoriesLoaded = false
+    @ObservationIgnored private var smartCategoriesLoading = false
+    @ObservationIgnored private var smartAutoTriggered = false
     /// This Mac's chats as the phone last saw them (see ThreadCache).
     var threadCache: ThreadCache? {
         #if DEBUG
@@ -511,6 +518,7 @@ final class AppModel {
         }
         PairingStore.remove(id)
         MacScope.forget(id)
+        CardShareStore.shared.clear(computer: id)
         pairings = PairingStore.loadAll()
         guard isActive else { syncPeerAgents(); return }
         if let next = pairings.first {
@@ -549,6 +557,10 @@ final class AppModel {
         settingsFresh = false
         workspaces = []
         threadLabels = []
+        smartCategories = .empty
+        smartCategoriesLoaded = false
+        smartCategoriesLoading = false
+        smartAutoTriggered = false
         threadsLoaded = false
         models = []
         generatingIds = []
@@ -567,6 +579,8 @@ final class AppModel {
         generatingSeenAt = [:]
         personalRuns.reset()
         boards.reset()
+        CardShareStore.shared.invalidate(computer: pairing?.id)
+        CardShareStore.shared.clear(computer: nil)
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         landOnAnswerAskedAt = nil
@@ -853,6 +867,7 @@ final class AppModel {
         approvalSocket = nil
         pendingQuestions = []
         pendingApprovals = []
+        toolModes.clear()
         return Task {
             await s?.stop()
             await q?.stop()
@@ -1260,7 +1275,7 @@ final class AppModel {
     /// Asks the computer every two seconds until it is back from the
     /// restart: nothing else would. Through the relay the phone's own link
     /// may outlive the computer's restart, so no connect or resume comes to
-    /// ask again, and Settings said "Restarting to Update…" beside the old
+    /// ask again, and Settings said "Restarting to update…" beside the old
     /// version long after the computer was back on the new one.
     private func followDesktopRestart(_ restart: DesktopRestart) {
         desktopRestartPoll?.cancel()
@@ -2628,6 +2643,8 @@ final class AppModel {
         case .resolved(let rid):
             if refreshingQuestions { questionEventsDuringRefresh.append(e) }
             pendingQuestions.removeAll { $0.requestId == rid }
+        case .mode:
+            break
         }
     }
 
@@ -2638,7 +2655,7 @@ final class AppModel {
             if let i = list.firstIndex(where: { $0.requestId == q.requestId }) { list[i] = q } else { list.append(q) }
         case .resolved(let rid):
             list.removeAll { $0.requestId == rid }
-        case .connected:
+        case .connected, .mode:
             break
         }
     }
@@ -2724,6 +2741,7 @@ final class AppModel {
         switch e {
         case .connected:
             Task { await refreshPendingApprovals() }
+            toolModes.connected()
         case .show(let json):
             if refreshingApprovals { approvalEventsDuringRefresh.append(e) }
             guard let a = PendingApproval(json) else { return }
@@ -2731,6 +2749,10 @@ final class AppModel {
         case .resolved(let rid):
             if refreshingApprovals { approvalEventsDuringRefresh.append(e) }
             pendingApprovals.removeAll { $0.requestId == rid }
+        case .mode(let id, let mode):
+            guard let mode = ToolMode(rawValue: mode) else { return }
+            // No chat: the default of them all.
+            if id.isEmpty { toolModes.heardDefault(mode) } else { toolModes.heard(id, mode) }
         }
     }
 
@@ -2741,7 +2763,7 @@ final class AppModel {
             if let i = list.firstIndex(where: { $0.requestId == a.requestId }) { list[i] = a } else { list.append(a) }
         case .resolved(let rid):
             list.removeAll { $0.requestId == rid }
-        case .connected:
+        case .connected, .mode:
             break
         }
     }
@@ -3036,9 +3058,14 @@ final class AppModel {
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)
+        case "card_share_updated":
+            CardShareStore.shared.applyEvent(e.data, computer: pairing?.id)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }
+        case "smart_categories_updated":
+            smartCategories = SmartCategoriesState(e.data)
+            smartCategoriesLoaded = true
         default:
             break
         }
@@ -3051,6 +3078,73 @@ final class AppModel {
 }
 
 // MARK: New Replies
+
+extension AppModel {
+    func resetSmartAutoTrigger() {
+        smartAutoTriggered = false
+    }
+
+    func loadSmartCategories(autoClassify: Bool = false) async {
+        guard let api, !smartCategoriesLoading else {
+            if autoClassify, smartCategoriesLoaded {
+                await maybeAutoClassifySmart()
+            }
+            return
+        }
+        smartCategoriesLoading = true
+        defer { smartCategoriesLoading = false }
+        if let state = try? await api.smartCategories(), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+        if autoClassify {
+            await maybeAutoClassifySmart()
+        }
+    }
+
+    private func maybeAutoClassifySmart() async {
+        guard !smartAutoTriggered, !smartCategories.running, smartCategories.errorCode != "no_tool_model" else { return }
+        let ids = threads.filter { !$0.isArchived && !$0.isBackgroundRun }.map(\.id)
+        guard smartCategories.hasUnassigned(ids: ids) else { return }
+        smartAutoTriggered = true
+        await classifySmartCategories(mode: "incremental")
+    }
+
+    func classifySmartCategories(mode: String = "recluster") async {
+        guard let api else { return }
+        let lang = Locale.preferredLanguages.first ?? ""
+        if let state = try? await api.classifySmartCategories(mode: mode, language: lang), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+
+    func assignSmartCategory(threadId: String, categoryId: String) async {
+        guard let api else { return }
+        if let state = try? await api.assignSmartCategory(threadId: threadId, categoryId: categoryId), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+
+    func renameSmartCategory(id: String, name: String) async {
+        guard let api else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let state = try? await api.renameSmartCategory(id: id, name: trimmed), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+
+    func removeSmartCategory(id: String) async {
+        guard let api else { return }
+        if let state = try? await api.removeSmartCategory(id: id), self.api === api {
+            smartCategories = state
+            smartCategoriesLoaded = true
+        }
+    }
+}
 
 extension AppModel {
     private var unseenKey: String { MacScope.active("threads.unseen") }
