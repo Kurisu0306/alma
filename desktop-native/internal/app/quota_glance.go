@@ -338,11 +338,25 @@ func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]stri
 	return out
 }
 
+// The browser keeps the two selections together in localStorage. The
+// desktop keeps using its existing keys in the native store.
+type webQuotaChoices struct {
+	Pins    []string
+	Windows map[string][]string
+}
+
 func (g *quotaGlance) load() {
 	if g.read {
 		return
 	}
 	g.read = true
+	if raw, ok := webPrefRead("quota.json"); ok {
+		var c webQuotaChoices
+		if json.Unmarshal(raw, &c) == nil {
+			g.pins, g.wins = c.Pins, c.Windows
+		}
+		return
+	}
 	if raw, ok := cvLocalGet(quotaPinKey); ok {
 		_ = json.Unmarshal([]byte(raw), &g.pins)
 	}
@@ -363,6 +377,11 @@ func (g *quotaGlance) windows() map[string][]string {
 
 func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
 	g.pins, g.wins = pins, wins
+	if webBuild {
+		raw, _ := json.Marshal(webQuotaChoices{pins, wins})
+		webPrefWrite("quota.json", raw)
+		return
+	}
 	raw, _ := json.Marshal(pins)
 	cvLocalSet(quotaPinKey, string(raw))
 	raw, _ = json.Marshal(wins)
