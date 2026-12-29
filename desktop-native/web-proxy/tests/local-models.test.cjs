@@ -25,8 +25,9 @@ test('Codex suggests full access only for opted-in local new-chat pickers',async
 })
 
 test('only Company Dev may use the fallback, even with a stale data mapping',async t=>{
-  const root = fs.mkdtempSync(path.join(os.tmpdir(),'alma-accounts-'))
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'alma-accounts-'))
+  const root = path.join(dir,'homes')
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
   const groups = {'company-dev':'dev','company-data':'data'}
   const accounts = ['company-dev','company-data','personal','other/company-dev'].map((dir,i)=>{
     fs.mkdirSync(path.join(root,dir),{recursive:true})
@@ -53,6 +54,51 @@ test('only Company Dev may use the fallback, even with a stale data mapping',asy
                    'account=opaque0&machine=x','account=opaque1&computer=y']) assert.deepEqual(await pick(q),[])
   accounts[0].signed_in=false
   assert.deepEqual(await pick('account=opaque0'),[])
+})
+
+test('Company Dev uses only exact bundled efforts and follows Codex upgrades',async t=>{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'alma-bundle-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const root = path.join(dir,'homes'), dev = path.join(root,'company-dev')
+  fs.mkdirSync(dev,{recursive:true})
+  fs.symlinkSync(process.execPath,path.join(dir,'node'))
+  const accounts = [{id:'dev',agent:'codex',dir:dev,signed_in:true}]
+  const data = ['astra','sol','unknown','disabled','hidden','private'].map(name=>({
+    providerId:'magpie',id:'dev/gpt-'+name,capabilities:{reasoningLevels:name==='disabled'?[]:['high']}
+  }))
+  const pick = async ()=>{
+    const info={models:[]}
+    await fillAccountModels(info,new URLSearchParams('account=dev'),{'company-dev':'dev'},
+      async route=>route==='/api/herdr/accounts'?{accounts}:{data},root)
+    return Object.fromEntries(info.models.map(m=>[m.id,m.efforts]))
+  }
+  const switchTo = (version,output)=>{
+    fs.mkdirSync(path.join(dir,version,'bin'),{recursive:true})
+    const body = typeof output === 'string' ? output : JSON.stringify(output)
+    fs.writeFileSync(path.join(dir,version,'bin/codex.js'),`
+      if (process.argv.slice(2).join(' ') !== 'debug models --bundled' ||
+          process.env.CODEX_HOME !== ${JSON.stringify(dev)}) process.exit(1)
+      require('fs').appendFileSync('calls','1')
+      console.log(${JSON.stringify(body)})
+    `)
+    const current=path.join(dir,'current')
+    fs.rmSync(current,{force:true})
+    fs.symlinkSync(version,current)
+  }
+  const listed=(id,levels)=>({slug:'gpt-'+id,visibility:'list',supported_reasoning_levels:levels})
+  const sol=['low','medium','high','xhigh','max','ultra']
+  const astra=[...sol,'persistent']
+  switchTo('v1',{models:[listed('astra',astra.map(effort=>({effort}))),listed('sol',sol),
+    listed('unknown-more',sol),listed('disabled',sol),listed('outside',sol),
+    {...listed('hidden',sol),visibility:'hide'},{...listed('private',sol),supported_in_api:false}]})
+  const expected={'gpt-astra':astra,'gpt-sol':sol,'gpt-unknown':['high'],'gpt-disabled':[],
+    'gpt-hidden':['high'],'gpt-private':['high']}
+  assert.deepEqual(await Promise.all([pick(),pick()]),[expected,expected])
+  assert.equal(fs.readFileSync(path.join(dir,'calls'),'utf8'),'1')
+  switchTo('v2',{models:[listed('sol',astra)]})
+  assert.deepEqual(await pick(),{...expected,'gpt-astra':['high'],'gpt-sol':astra})
+  switchTo('broken','invalid JSON')
+  assert.deepEqual(await pick(),{...expected,'gpt-astra':['high'],'gpt-sol':['high']})
 })
 
 test('Magpie exposes its custom effort IDs without changing the native agy default',()=>{

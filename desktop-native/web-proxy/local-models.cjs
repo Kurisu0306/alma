@@ -2,6 +2,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
+const execFile = require('node:util').promisify(require('node:child_process').execFile)
 const {codexModels,fillDefaultCodexModels} = require('./codex-models.cjs')
 
 const file = path.join(__dirname,'routes.local.json')
@@ -13,6 +14,28 @@ async function get(route) {
   const res = await fetch('http://127.0.0.1:23001'+route,{redirect:'error',signal:AbortSignal.timeout(2500)})
   if (!res.ok) throw Error('Local catalogue unavailable')
   return res.json()
+}
+
+// Company Dev's launcher uses codex/current. Read that release's offline
+// catalogue once, without running the launcher's session setup or a prompt.
+let bundled
+async function companyEfforts(root) {
+  const dir = path.dirname(root)
+  const release = fs.realpathSync(path.join(dir,'current'))
+  if (bundled?.release === release) return bundled.levels
+  const levels = execFile(path.join(dir,'node'),[path.join(release,'bin/codex.js'),'debug','models','--bundled'],{
+    cwd:dir, timeout:3000, maxBuffer:8*1024*1024,
+    env:{PATH:'/usr/bin:/bin',HOME:require('node:os').homedir(),CODEX_HOME:path.join(root,'company-dev')}
+  }).then(({stdout})=>{
+    const models = JSON.parse(stdout).models.filter(m=>m && m.supported_in_api !== false)
+    return new Map(codexModels({models}).filter(m=>m.efforts?.length).map(m=>[m.id,m.efforts]))
+  })
+  bundled = {release,levels}
+  try { return await levels }
+  catch (err) {
+    if (bundled?.levels === levels) bundled = undefined
+    throw err
+  }
 }
 
 // Account IDs belong to Herdr. Only an exact match with a registered local
@@ -39,6 +62,15 @@ async function fillAccountModels(info,query,groups=options.codexProviders,read=g
     models.push({slug,visibility:'list',display_name:m.name,supported_reasoning_levels:m.capabilities?.reasoningLevels})
   }
   info.models = codexModels({models})
+  if (!info.models.length) return
+  // Keep the group's model allowlist. Its reasoning metadata can lag the CLI.
+  try {
+    const levels = await companyEfforts(root)
+    for (const model of info.models) {
+      const exact = levels.get(model.id)
+      if (exact && model.efforts?.length !== 0) model.efforts = [...exact]
+    }
+  } catch { /* Missing or older CLI: keep the gateway's advertised levels. */ }
 }
 
 function addAgyModels(info,cfg,excluded=options.excludedModelGroups || []) {
