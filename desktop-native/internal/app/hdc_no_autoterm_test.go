@@ -89,8 +89,8 @@ func TestHdcSendNeverAutoOpensTerminal(t *testing.T) {
 		}, 640, 200)
 		tt.Frame()
 		tt.Frame()
-		// Close the slash picker if it opened for a command so Enter submits.
-		d.closed, d.closedAt = true, d.text
+		// Exact Codex /status should submit even while the picker is open.
+		d.closed, d.closedAt = !(tc.agent == "codex" && tc.msg == "/status"), d.text
 		tt.Frame()
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()

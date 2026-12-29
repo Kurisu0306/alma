@@ -6971,6 +6971,7 @@
             "sessionNotSaved": "この {{name}} は --no-session で起動されていて会話を保存しないため、ここには表示できません。画面表示を使ってください。",
             "sessionPane": "ペイン {{pane}}",
             "sessionLookedIn": "検索した場所：{{dirs}}",
+            "copySessionId": "セッション ID をコピー",
             "commandOnTerminal": "ターミナルに表示されました",
             "outputMore": "すべて表示",
             "outputLess": "折りたたむ",

@@ -249,6 +249,10 @@ type hdcPaneSt struct {
 	codexFollowUp bool
 	codexAskID    string // latest async question in the current turn
 	codexReplies  map[string]hdcCodexReply
+
+	codexStatus     herdr.CodexStatus
+	codexStatusSeen int // send for which the native panel was seen
+
 	// boxShows: an agy said blocked shows its input box, so nothing waits
 	// on the person (hdc_screenask.go).
 	boxShows bool

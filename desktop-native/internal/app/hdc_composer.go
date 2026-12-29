@@ -306,6 +306,9 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 	d.interrupt = false
 	text, atts := d.text, d.atts
 	d.text, d.atts, d.caret = "", nil, 0
+	if ps.sel.Pane.Agent == "codex" && strings.TrimSpace(message) == "/status" {
+		interrupt = false // viewing status must never stop a running turn
+	}
 	a.hdcPrompt(ps, message, interrupt, func(err error) {
 		d.sending = false
 		if err != nil {
@@ -773,6 +776,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							d.sel, d.scroll = (d.sel-1+n)%n, true
 							return true
 						case k.Key == ui.KeyEnter:
+							// An exact Codex /status needs no arguments. Let plain
+							// Enter submit it even with the completion list open.
+							if agent == "codex" && !expanded && k.Mods == 0 && k.Text() == "/status" && matches[d.sel].Name == "status" {
+								break
+							}
 							pick(matches[d.sel])
 							k.SetText(d.text)
 							return true

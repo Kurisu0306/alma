@@ -6922,6 +6922,7 @@
             "sessionNotSaved": "這個 {{name}} 是用 --no-session 啟動的，不會儲存對話，這裡沒有內容可顯示，請使用螢幕檢視。",
             "sessionPane": "窗格 {{pane}}",
             "sessionLookedIn": "查詢位置：{{dirs}}",
+            "copySessionId": "複製工作階段 ID",
             "commandOnTerminal": "已顯示在終端裡",
             "outputMore": "展開全部",
             "outputLess": "收起",

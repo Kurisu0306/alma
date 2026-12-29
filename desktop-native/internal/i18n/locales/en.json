@@ -7009,6 +7009,7 @@
             "sessionNotSaved": "This {{name}} was started with --no-session, so it saves no conversation to show here. Use the screen view instead.",
             "sessionPane": "Pane {{pane}}",
             "sessionLookedIn": "Looked in {{dirs}}",
+            "copySessionId": "Copy session ID",
             "commandOnTerminal": "Shown on the terminal",
             "outputMore": "Show all",
             "outputLess": "Show less",

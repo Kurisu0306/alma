@@ -7009,6 +7009,7 @@
             "sessionNotSaved": "이 {{name}}은(는) --no-session으로 시작되어 대화를 저장하지 않으므로 여기에 보여줄 내용이 없어요. 대신 터미널 보기를 사용하세요.",
             "sessionPane": "Pane {{pane}}",
             "sessionLookedIn": "찾아본 위치: {{dirs}}",
+            "copySessionId": "세션 ID 복사",
             "commandOnTerminal": "터미널에 표시됨",
             "outputMore": "모두 표시",
             "outputLess": "간단히 보기",

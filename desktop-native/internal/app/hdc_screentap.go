@@ -78,6 +78,14 @@ func (t *hdcScreenTap) join(every time.Duration) *hdcTapSub {
 	return s
 }
 
+// refresh requests one fresh screen after a local terminal action.
+func (t *hdcScreenTap) refresh() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.now = true
+	t.pokeLocked()
+}
+
 func (t *hdcScreenTap) pokeLocked() {
 	if t.run == nil {
 		return

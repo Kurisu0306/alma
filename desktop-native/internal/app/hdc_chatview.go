@@ -407,6 +407,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		bar = "usage_limit"
 	case pane.IsSnoozed(time.Now().UnixMilli()):
 		bar = "snoozed"
+	case ps.codexStatus.Body != "": // the native status overlay takes precedence over prompts
 	// herdr refused a message: the agent waits on the person, whatever
 	// the screen or the chat say (hdcBlockedError, X: @_Orion0o).
 	case pane.AgentStatus == "blocked" && !healthBlocked && ps.refused:
@@ -673,7 +674,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			}
 			a.hdcTodoBar(c, p, ps, st.Todos, showsWorking)
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
-			a.hdcComposer(c, p, s, ps, st)
+			if ps.codexStatus.Body != "" {
+				a.hdcCodexStatus(c, p, ps)
+			} else {
+				a.hdcComposer(c, p, s, ps, st)
+			}
 			a.hdcRewindDialog(c, p, s) // hdc_rewind.go
 		})
 	})
@@ -944,6 +949,17 @@ func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 	seq := ps.echoSeq
 	pane := ps.sel.Pane
 	name := pane.LocalCommand(message)
+	codexStatus := pane.Agent == "codex" && strings.TrimSpace(message) == "/status"
+	if codexStatus {
+		// Fall back to the existing Show terminal link for unknown TUI layouts.
+		name = "status"
+		if ps.codexStatus.Body != "" {
+			ps.codexStatusSeen = seq
+		}
+		if ps.effects["screen-ask"] != nil {
+			ps.screenTap(ps.sel.Backend, pane.ID).refresh()
+		}
+	}
 	if name == "" {
 		return
 	}
@@ -960,6 +976,9 @@ func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 	session := pane.ID + "\x00" + pane.SessionID
 	time.AfterFunc(hdcEchoAfter, func() {
 		a.update(func() {
+			if codexStatus && (ps.codexStatusSeen == seq || ps.echoSeq != seq) {
+				return
+			}
 			now := store.State()
 			if herdr.CommandCount(now.Items, now.Queued, name) > echo.CountAtSend {
 				return

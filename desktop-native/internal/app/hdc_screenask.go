@@ -18,6 +18,15 @@ import (
 func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 	pane := sel.Pane
 	dep := pane.ID + "|" + pane.Agent + "|" + pane.AgentStatus
+	if pane.Agent == "codex" {
+		// The same watch handles every Codex activity state. Keep an open
+		// panel through activity changes, but never across /resume.
+		dep = pane.ID + "|codex|" + pane.SessionID
+	}
+	if e := ps.effects["screen-ask"]; e == nil || e.dep != dep {
+		ps.codexStatus = herdr.CodexStatus{}
+		ps.stopEffect("codex-status-key")
+	}
 	tap := ps.screenTap(sel.Backend, pane.ID)
 	if pane.Agent != "codex" {
 		ps.codexFollowUp = false
@@ -82,18 +91,28 @@ func (a *App) hdcScreenAskEffect(sel *hdcSel, ps *hdcPaneSt) {
 		defer sub.leave()
 		for ctx.Err() == nil {
 			ask, followUp := false, false
+			var status herdr.CodexStatus
 			read, ok := sub.next(ctx)
 			if !ok {
 				return
 			}
 			if screen, err := read.screen, read.err; err == nil {
-				followUp = pane.Agent == "codex" && herdr.CodexFollowUp(screen) != nil
-				ask = followUp || hdcScreenAsks(screen)
+				if pane.Agent == "codex" {
+					status = herdr.ParseCodexStatus(screen)
+					followUp = status.Body == "" && herdr.CodexFollowUp(screen) != nil
+				}
+				ask = status.Body == "" && (followUp || hdcScreenAsks(screen))
 			} else if ctx.Err() != nil {
 				return
 			}
 			a.updateIf(func() bool { // a redraw only when the answer changed
-				if ctx.Err() == nil && (ps.screenAsk != ask || ps.codexFollowUp != followUp) {
+				if ctx.Err() == nil && (ps.screenAsk != ask || ps.codexFollowUp != followUp || ps.codexStatus != status) {
+					if status.Body != "" {
+						ps.codexStatusSeen = ps.echoSeq
+					} else if ps.codexStatus.Body != "" {
+						ps.focusComposer = true
+					}
+					ps.codexStatus = status
 					ps.screenAsk, ps.codexFollowUp = ask, followUp
 					return true
 				}
