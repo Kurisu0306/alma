@@ -324,3 +324,39 @@ func TestLeadPanelRunningVsDoneVisualDistinction(t *testing.T) {
 		})
 	}
 }
+
+func TestLeadDismissCompletedStrip(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a := New()
+	defer a.Close()
+	r := a.leadWant("herdr:hc:test")
+	r.links = &api.LeadLinks{
+		Etag: "finished", Lead: &api.LeadInfo{Active: true},
+		Children: []api.LeadChild{leadTestKid("one", "done", false), leadTestKid("old", "stopped", true)},
+	}
+	p := canvasPalette(theme.Dark())
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { a.leadStrip(c, p, r.ref, 0) })
+	}, 480, 120)
+	tt.SetFocused(true)
+	for range 40 {
+		tt.Frame()
+	}
+	tt.ClickAt(467, 17)
+	for range 30 {
+		tt.Frame()
+	}
+	if r.stripVisible() || !r.links.Lead.Active || r.links.Children[0].Archived || a.leadHub().panelRef != "" {
+		t.Fatalf("dismiss should only hide the strip: %q %v", r.hiddenStripETag, tt.Texts())
+	}
+	r.links.Etag = "new"
+	if !r.stripVisible() {
+		t.Fatal("new results should restore the strip")
+	}
+	for _, state := range []string{"starting", "working", "needs_you", "error", "stopped"} {
+		r.links.Children[0].State = state
+		if r.stripComplete() {
+			t.Fatalf("dismiss available while %s", state)
+		}
+	}
+}

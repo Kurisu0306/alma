@@ -32,6 +32,9 @@ type leadRef struct {
 	wantAt time.Time
 	poll   *leadPoll
 
+	// Closing the completed strip hides only this snapshot in this window.
+	hiddenStripETag string
+
 	// The panel.
 	open         bool
 	pres         presence
@@ -983,6 +986,37 @@ func (h *leadHub) setThreadSort(mode leadThreadSort) {
 func leadStripShown(l *api.LeadLinks) bool {
 	live, _ := leadKids(l)
 	return l != nil && l.Lead != nil && (len(live) > 0 || l.Lead.Active)
+}
+
+func (r *leadRef) stripVisible() bool {
+	if r == nil || !leadStripShown(r.links) {
+		return false
+	}
+	if r.hiddenStripETag != "" && r.hiddenStripETag == r.links.Etag && r.stripComplete() {
+		return false
+	}
+	r.hiddenStripETag = ""
+	return true
+}
+
+func (r *leadRef) stripComplete() bool {
+	if r.links == nil || r.links.Etag == "" {
+		return false
+	}
+	done := false
+	for i := range r.links.Children {
+		ch := &r.links.Children[i]
+		if ch.Archived {
+			continue
+		}
+		switch leadStands(ch) {
+		case "done", "settled":
+			done = true
+		default:
+			return false
+		}
+	}
+	return done
 }
 
 // leadCounts are the threads shown, by what they are doing.

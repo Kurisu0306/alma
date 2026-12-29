@@ -98,17 +98,25 @@ func leadAgentMark(c *ui.Context, p *theme.Palette, agent string, box float32) {
 // panel. side pads it as the composer it sits on.
 func (a *App) leadStrip(c *ui.Context, p *theme.Palette, ref string, side float32) {
 	r := a.leadWant(ref)
-	var l *api.LeadLinks
-	if r != nil {
-		l = r.links
-	}
-	shown := leadStripShown(l)
+	shown := r.stripVisible()
 	hdcReveal(c, "lead-strip", shown, func() {
 		if !shown {
 			return
 		}
 		ui.Column(c.Key("lead-strip-pad")).FillWidth().Padding(0, side, 4.875, side).Children(func() {
-			a.leadStripBody(c, p, r)
+			if !r.stripComplete() {
+				a.leadStripBody(c, p, r)
+				return
+			}
+			ui.Row(c.Key("completed")).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Column(c.Key("summary")).Grow(1).MinWidth(0).Children(func() {
+					a.leadStripBody(c, p, r)
+				})
+				if g3GhostIcon(c.Key("dismiss"), p, luX, 14, i18n.T("common.close", "Close"), p.MutedForeground, p.Foreground, p.Muted.Alpha(.6)).Clicked() {
+					r.hiddenStripETag = r.links.Etag
+					c.Invalidate()
+				}
+			})
 		})
 	})
 }
