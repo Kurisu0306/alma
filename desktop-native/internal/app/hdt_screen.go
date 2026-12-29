@@ -881,6 +881,9 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			st.feed.ClaimSize() // the size is this view's again after another viewer's
 		}
 		st.focused = g.Focused()
+		if webBuild && st.focused {
+			a.rcRoot().webTerm = true
+		}
 		// The input method composes at the terminal's cursor, where the
 		// program puts what is typed: its candidate window and the
 		// composing text sat at the view's bottom left, or where it was

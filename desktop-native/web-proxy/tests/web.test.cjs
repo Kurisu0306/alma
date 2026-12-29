@@ -61,14 +61,46 @@ function terminalPage(platform) {
   const parentNode = {}
   const received = []
   const t = document.activeElement = {matches:()=>true,parentNode,
-    style:{height:'18px',top:'115px'},dispatchEvent:e=>received.push([e.type,e.data])}
+    style:{height:'18px',top:'115px'},dispatchEvent:e=>received.push([e.type,e.data ?? e.key])}
   new window.WebSocket('wss://example.test/ws/herdr/screen?pane=hc%3At1')
   const press = opts=>events.keydown({target:t,key:'Backspace',metaKey:false,altKey:false,isTrusted:true,
     preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){this.stopped=true},...opts})
   const pointer = {target:{matches:()=>true,parentNode},pointerId:1,isTrusted:true,
     button:0,pointerType:'mouse',clientX:100,clientY:80}
-  return {events,received,t,press,pointer,close}
+  return {window,events,received,t,press,pointer,close}
 }
+
+test('MyGo focus routes Cmd+Backspace independently of caret pixels and screen sockets',()=>{
+  const {window,t,press,received,close} = terminalPage('MacIntel')
+  window.almaHerdrTerminalFocused = true
+  t.style = {height:'16.5px',top:'181.75px'}
+  press({metaKey:true})
+  assert.deepEqual(received.splice(0),[['beforeinput','\x15']])
+
+  // A chat editor now owns the shared textarea, with the screen still open.
+  window.almaHerdrTerminalFocused = false
+  t.style = {height:'18px',top:'115px'}
+  press({metaKey:true})
+  assert.deepEqual(received.splice(0),[['keydown','Home'],['keyup','Home']])
+
+  // The focused terminal keeps its shortcuts during a screen reconnect.
+  close()
+  window.almaHerdrTerminalFocused = true
+  t.style.height = '16px'
+  press({metaKey:true})
+  press({metaKey:true,isComposing:true})
+  assert.deepEqual(received,[['beforeinput','\x15']])
+})
+
+test('A drag can focus and copy from a terminal without an open screen socket',()=>{
+  const {window,events,received,pointer,close} = terminalPage('MacIntel')
+  close()
+  window.almaHerdrTerminalFocused = false
+  events.pointerdown(pointer)
+  window.almaHerdrTerminalFocused = true
+  events.pointerup({...pointer,clientX:150})
+  assert.deepEqual(received,[['copy',undefined]])
+})
 
 test('Terminal requests native copy only after a left-button drag and never sends Ctrl+C',()=>{
   const {events,received,t,pointer,close} = terminalPage('MacIntel')

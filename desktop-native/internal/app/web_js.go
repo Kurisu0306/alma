@@ -2,7 +2,11 @@
 
 package app
 
-import "syscall/js"
+import (
+	"syscall/js"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // webBuild: the app runs in a browser tab served by alma-server (main_js.go).
 const webBuild = true
@@ -10,6 +14,22 @@ const webBuild = true
 var webFileUI = webBuild
 
 var webDownloadURLHook func(url, filename string)
+
+// WebContent tells the gateway which shortcuts to use for MyGo's shared
+// textarea. Collect focus across all panes in the window, including docks
+// and remote views. A terminal that leaves the tree loses focus too.
+func (a *App) WebContent() *ui.Content {
+	const key = "almaHerdrTerminalFocused"
+	js.Global().Set(key, false)
+	return ui.View(func(c *ui.Context) {
+		was := a.webTerm
+		a.webTerm = false
+		a.View(c)
+		if a.webTerm != was {
+			js.Global().Set(key, a.webTerm)
+		}
+	})
+}
 
 // webDownloadURL triggers a browser download of u as filename via a hidden
 // <a href="..." download="..."> click so the browser streams the response

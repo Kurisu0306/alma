@@ -295,17 +295,19 @@
       return prop.set.call(this, local || /^(?:\/(api|ws)\/|sandbox:\/mnt\/data\/)/.test(value) ? underBase(value) : value)
     }})
   }
-  // Herdr renders the terminal and text editors on one canvas. The terminal
-  // places its IME bridge on a whole-pixel cell grid, including after zoom.
+  // MyGo shares one IME textarea between the terminal and text editors.
+  // Only older builds lack the focus flag and need the cell-grid guess.
   const ime = t => t?.matches?.('.mygo-window > textarea[inputmode="text"]')
   const onGrid = css => {
     const px = parseFloat(css) * (window.devicePixelRatio || 1)
     return Number.isInteger(parseFloat(css)) || Math.abs(px - Math.round(px)) < 0.003
   }
-  const terminal = t => screens.size > 0 && ime(t) && onGrid(t.style.height) && onGrid(t.style.top)
+  const terminal = t => ime(t) && (window.almaHerdrTerminalFocused ??
+    (screens.size > 0 && onGrid(t.style.height) && onGrid(t.style.top)))
   let drag
   window.addEventListener('pointerdown', e => {
-    drag = screens.size && e.isTrusted && e.button === 0 && e.pointerType === 'mouse' &&
+    // The drag itself can focus a terminal. Check focus on pointerup.
+    drag = e.isTrusted && e.button === 0 && e.pointerType === 'mouse' &&
       e.target?.matches?.('.mygo-window > canvas') ?
       {id:e.pointerId, canvas:e.target, x:e.clientX, y:e.clientY} : null
   },true)

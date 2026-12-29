@@ -9,7 +9,6 @@ import (
 	"syscall/js"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/app"
 	"github.com/yetone/alma/desktop-native/internal/webfiles"
@@ -28,7 +27,7 @@ func main() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Alma",
 			BackgroundColor: "light-dark(#ffffff, #282c34)",
-			Content:         ui.View(a.View),
+			Content:         a.WebContent(),
 		})
 		a.Attach(win)
 		a.Connect(js.Global().Get("location").Get("origin").String())

@@ -93,6 +93,7 @@ type App struct {
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
 	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
+	webTerm    bool                        // a Herdr terminal has keyboard focus in this Web frame (web_js.go)
 	sideHd     string                      // the herdr dock's owner while a side chat is drawn in it (ux34DockTab)
 	bd         bdHosts                     // boards, per computer (bd_api.go)
 	rc         rcState                     // the Alma side on another computer (rc_host.go)
