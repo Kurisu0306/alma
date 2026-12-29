@@ -167,19 +167,21 @@ async function check(force) {
   const event = upgrades.transition(previous,running)
   const changed = force || !!event || !old.upgrade || needsCheck(old,targets,rev)
   if (!changed && Object.values(old.live || {}).every(Boolean) && Date.now()-Date.parse(old.observed)<10*60*1000) return
+  // Active and staged servers share the one managed Web build.
+  const web = inspect(targets[0])
   const data = changed ? {revision:rev, coreRevision, releases:targets.map(version=>{
     // Reuse the isolated result only when this build has no activation or
     // rollback to report. A newly active version always gets a fresh run.
     const saved = old.releases?.find(r=>r.version === version)
-    const item = inspect(version)
-    if (!force && version !== event?.to && saved?.core === 'ok' && old.coreRevision === coreRevision && saved.hash === item.hash)
+    const item = {...web,version}
+    if (!force && version !== event?.to && saved?.core === 'ok' && old.coreRevision === coreRevision)
       item.core = 'ok'
     return item
   })} : old
   // Preserve the last confirmed version until every check finishes. Interrupted
   // upgrades are retried and only the final report is visible to clients.
   if (!changed) {
-    data.releases=data.releases.map(item=>({...inspect(item.version),core:item.core}))
+    data.releases=data.releases.map(item=>({...web,version:item.version,core:item.core}))
   }
   data.upgrade = previous
   data.live = await live(data.releases[0])

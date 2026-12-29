@@ -40,7 +40,7 @@ def install(dest):
     revision = git("rev-parse", "HEAD")
     check_clean(revision)
     files = [Path(name) for name in git("ls-files").splitlines()
-             if (name.startswith("bin/") or name.endswith((".js", ".cjs", ".py"))) and name != "deploy.py"]
+             if (name.startswith("bin/") or name.endswith((".js", ".cjs", ".py"))) and name not in ("deploy.py", "tests/test_deploy.py")]
     manifest, link = dest / ".web-release.json", dest / "dist/web"
     previous = verify(dest)["sha256"] if manifest.exists() else {}
     retired = ("picker-plan.cjs", "workspace-picker.cjs", "tests/workspace-picker.test.cjs")
@@ -82,6 +82,7 @@ def install(dest):
                 (stage / "code").chmod(0o700 if (SRC / name).stat().st_mode & 0o111 else 0o600)
                 os.replace(stage / "code", path)
                 replaced.append(name)
+            sp.run(["node", "--test", *sorted(dest / f for f in files if f.match("tests/*.test.cjs"))], cwd=dest, check=True)
             sp.run(["python3", "-B", "tests/test_agents.py"], cwd=dest, check=True)
             (stage / "next").symlink_to(build / "site")
             os.replace(stage / "next", link)
@@ -100,9 +101,12 @@ def install(dest):
             else:
                 (dest / name).unlink(missing_ok=True)
         if link.is_symlink() and link.resolve() == build / "site":
-            link.unlink()
             if old:
-                link.symlink_to(old)
+                restored = backup / "previous-web"
+                restored.symlink_to(old)
+                os.replace(restored, link)
+            else:
+                link.unlink()
         raise
     print("Backup", backup)
     verify(dest)
