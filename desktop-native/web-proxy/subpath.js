@@ -263,7 +263,6 @@
     store.setItem(marker, '1')
   }
   selectPersonal().catch(() => {}) // Storage or account discovery can be unavailable.
-  const screens = new Set()
   for (const key of ['WebSocket','EventSource']) {
     const Impl = window[key]
     if (Impl) window[key] = new Proxy(Impl, {
@@ -275,10 +274,6 @@
               u.searchParams.get('client') === 'desktop' && !u.searchParams.has('machine')) route?.watch(socket)
           if (u.host === location.host && u.pathname === base + 'ws/herdr/chat')
             window.almaWebOutputs?.socket(socket,u)
-        }
-        if (key === 'WebSocket' && new URL(socket.url).pathname === base + 'ws/herdr/screen') {
-          screens.add(socket)
-          socket.addEventListener('close', () => screens.delete(socket), {once:true})
         }
         return socket
       }
@@ -296,14 +291,8 @@
     }})
   }
   // MyGo shares one IME textarea between the terminal and text editors.
-  // Only older builds lack the focus flag and need the cell-grid guess.
   const ime = t => t?.matches?.('.mygo-window > textarea[inputmode="text"]')
-  const onGrid = css => {
-    const px = parseFloat(css) * (window.devicePixelRatio || 1)
-    return Number.isInteger(parseFloat(css)) || Math.abs(px - Math.round(px)) < 0.003
-  }
-  const terminal = t => ime(t) && (window.almaHerdrTerminalFocused ??
-    (screens.size > 0 && onGrid(t.style.height) && onGrid(t.style.top)))
+  const terminal = t => ime(t) && window.almaHerdrTerminalFocused === true
   let drag
   window.addEventListener('pointerdown', e => {
     // The drag itself can focus a terminal. Check focus on pointerup.

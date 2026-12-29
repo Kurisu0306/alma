@@ -52,39 +52,35 @@ function page(platform='MacIntel',overrides={}) {
 }
 
 function terminalPage(platform) {
-  let close
-  class WebSocket {
-    constructor(url) { this.url=url }
-    addEventListener(type,fn) { if(type==='close') close=fn }
-  }
-  const {window,document,events} = page(platform,{WebSocket,devicePixelRatio:2})
+  const {window,document,events} = page(platform,{almaHerdrTerminalFocused:true,devicePixelRatio:2})
   const parentNode = {}
   const received = []
   const t = document.activeElement = {matches:()=>true,parentNode,
     style:{height:'18px',top:'115px'},dispatchEvent:e=>received.push([e.type,e.data ?? e.key])}
-  new window.WebSocket('wss://example.test/ws/herdr/screen?pane=hc%3At1')
   const press = opts=>events.keydown({target:t,key:'Backspace',metaKey:false,altKey:false,isTrusted:true,
     preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){this.stopped=true},...opts})
   const pointer = {target:{matches:()=>true,parentNode},pointerId:1,isTrusted:true,
     button:0,pointerType:'mouse',clientX:100,clientY:80}
-  return {window,events,received,t,press,pointer,close}
+  return {window,events,received,t,press,pointer}
 }
 
 test('MyGo focus routes Cmd+Backspace independently of caret pixels and screen sockets',()=>{
-  const {window,t,press,received,close} = terminalPage('MacIntel')
+  const {window,t,press,received} = terminalPage('MacIntel')
   window.almaHerdrTerminalFocused = true
   t.style = {height:'16.5px',top:'181.75px'}
   press({metaKey:true})
   assert.deepEqual(received.splice(0),[['beforeinput','\x15']])
 
-  // A chat editor now owns the shared textarea, with the screen still open.
+  // A chat editor now owns the shared textarea, with an aligned caret.
   window.almaHerdrTerminalFocused = false
   t.style = {height:'18px',top:'115px'}
   press({metaKey:true})
   assert.deepEqual(received.splice(0),[['keydown','Home'],['keyup','Home']])
 
-  // The focused terminal keeps its shortcuts during a screen reconnect.
-  close()
+  // An unknown focus must never turn editor shortcuts into terminal input.
+  delete window.almaHerdrTerminalFocused
+  press({metaKey:true})
+  assert.deepEqual(received.splice(0),[['keydown','Home'],['keyup','Home']])
   window.almaHerdrTerminalFocused = true
   t.style.height = '16px'
   press({metaKey:true})
@@ -93,8 +89,7 @@ test('MyGo focus routes Cmd+Backspace independently of caret pixels and screen s
 })
 
 test('A drag can focus and copy from a terminal without an open screen socket',()=>{
-  const {window,events,received,pointer,close} = terminalPage('MacIntel')
-  close()
+  const {window,events,received,pointer} = terminalPage('MacIntel')
   window.almaHerdrTerminalFocused = false
   events.pointerdown(pointer)
   window.almaHerdrTerminalFocused = true
@@ -103,24 +98,24 @@ test('A drag can focus and copy from a terminal without an open screen socket',(
 })
 
 test('Terminal requests native copy only after a left-button drag and never sends Ctrl+C',()=>{
-  const {events,received,t,pointer,close} = terminalPage('MacIntel')
+  const {window,events,received,t,pointer} = terminalPage('MacIntel')
   const up = {...pointer,clientX:150}
   events.pointerdown(pointer);events.pointerup(pointer)
   events.pointerdown(pointer);events.pointercancel();events.pointerup(up)
   events.pointerdown({...pointer,button:2});events.pointerup(up)
   events.pointerdown(pointer);events.pointerup({...up,pointerId:2})
-  t.style.height='15.4px'
+  window.almaHerdrTerminalFocused = false
   events.pointerdown(pointer);events.pointerup(up)
-  t.style.height='16px'
+  window.almaHerdrTerminalFocused = true
   assert.deepEqual(received,[])
   events.pointerdown(pointer);events.pointerup(up)
-  close()
+  window.almaHerdrTerminalFocused = false
   events.pointerdown(pointer);events.pointerup(up)
   assert.deepEqual(received,[['copy',undefined]])
 })
 
 test('Terminal modified Backspace uses the text queue at multiple font sizes, skipping IME',()=>{
-  const {events,received,t,press,close} = terminalPage('MacIntel')
+  const {events,received,t,press} = terminalPage('MacIntel')
   press({altKey:true})
   t.style.height='17.5px'
   press({metaKey:true})
@@ -131,7 +126,6 @@ test('Terminal modified Backspace uses the text queue at multiple font sizes, sk
   events.compositionend()
   press({})
   assert.deepEqual(received,[['beforeinput','\x17'],['beforeinput','\x15']])
-  close()
   const linux = terminalPage('Linux')
   linux.press({metaKey:true})
   linux.press({altKey:true})
