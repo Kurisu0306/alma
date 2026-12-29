@@ -25,8 +25,10 @@ func TestWebQuotaChoices(t *testing.T) {
 	if len(g.pinned()) != 0 || len(g.windows()) != 0 {
 		t.Fatal("malformed preferences should leave automatic selection in place")
 	}
+	other := &quotaGlance{}
+	other.load()
 	g.toggleWindow("a", "group|week")
-	g.togglePin("b")
+	other.togglePin("b") // a second tab loaded before the first edit
 	if store.Call("getItem", key).String() == "invalid" {
 		t.Fatal("selection did not reach browser storage")
 	}
@@ -35,7 +37,7 @@ func TestWebQuotaChoices(t *testing.T) {
 		t.Fatalf("after reload: pins %v, windows %v", g.pins, g.wins)
 	}
 	g.togglePin("a")
-	g.togglePin("b")
+	other.togglePin("b") // a second tab loaded before the first edit
 	g = &quotaGlance{}
 	if len(g.pinned()) != 0 || len(g.windows()) != 0 {
 		t.Fatal("cleared selections returned after reload")

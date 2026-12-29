@@ -388,11 +388,20 @@ func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
 	cvLocalSet(quotaWinKey, string(raw))
 }
 
+// Another tab may have saved a choice since this view opened. Read at
+// edit time, keeping the in-memory choices when storage is unavailable.
+func (g *quotaGlance) editChoices() ([]string, map[string][]string) {
+	if webBuild {
+		g.read = false
+	}
+	return slices.Clone(g.pinned()), maps.Clone(g.windows())
+}
+
 // togglePin puts an account in the foot or takes it out, with the windows
 // chosen of it. The first one pinned keeps the accounts that already have a
 // window chosen: theirs were put there too.
 func (g *quotaGlance) togglePin(id string) {
-	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	pins, wins := g.editChoices()
 	if i := slices.Index(pins, id); i >= 0 {
 		pins = slices.Delete(pins, i, i+1)
 		delete(wins, id)
@@ -410,7 +419,7 @@ func (g *quotaGlance) togglePin(id string) {
 // toggleWindow makes a window one of its account's figures in the foot, or
 // no longer one. With accounts pinned, the account is pinned with it.
 func (g *quotaGlance) toggleWindow(id, win string) {
-	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	pins, wins := g.editChoices()
 	if wins == nil {
 		wins = map[string][]string{}
 	}
