@@ -250,7 +250,7 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	focused := g.Focused()
 	st.gridFocused = focused // menusCloseInWindow's
 	if webBuild && focused {
-		a.rcRoot().webTerm = true
+		a.rcRoot().webTerm = ss
 	}
 	vt := ss.vt
 	if seq := ss.focusReport(focused); seq != "" {

@@ -882,7 +882,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		}
 		st.focused = g.Focused()
 		if webBuild && st.focused {
-			a.rcRoot().webTerm = true
+			a.rcRoot().webTerm = st
 		}
 		// The input method composes at the terminal's cursor, where the
 		// program puts what is typed: its candidate window and the

@@ -77,6 +77,9 @@ type threadState struct {
 	lt                ltWindow // lt_window.go: how much of a long thread is held
 }
 
+// webTerminal reads the selection of either terminal view on the Web.
+type webTerminal interface{ selText() string }
+
 // App is the whole UI state.
 type App struct {
 	win        *mygo.Window
@@ -93,7 +96,7 @@ type App struct {
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
 	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
-	webTerm    bool                        // a terminal has keyboard focus in this Web frame (web_js.go)
+	webTerm    webTerminal                 // focused terminal in this Web frame (web_js.go)
 	webRetryF5 bool                        // an interrupted reply can take F5 instead of browser reload
 	sideHd     string                      // the herdr dock's owner while a side chat is drawn in it (ux34DockTab)
 	bd         bdHosts                     // boards, per computer (bd_api.go)

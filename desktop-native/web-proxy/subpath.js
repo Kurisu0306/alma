@@ -168,7 +168,7 @@
     if (!terminal(t) || t.parentNode !== start.canvas.parentNode) return
     // Ask mygo to copy its current selection. Never synthesize Cmd+C, which
     // would send SIGINT to the foreground job if the selection was empty.
-    copySelection(t)
+    copySelection()
   })
   const mac = /Mac/.test(navigator.platform)
   let composing = false
@@ -192,11 +192,27 @@
     e.preventDefault()
     e.stopImmediatePropagation()
   }
-  function copySelection(t) {
-    if (typeof DataTransfer !== 'function' || typeof ClipboardEvent !== 'function') return false
-    const ev = new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()})
-    t.dispatchEvent(ev)
-    return true
+  function copySelection() {
+    const text = window.almaTerminalSelection?.()
+    if (!text) return
+    // A synthetic ClipboardEvent never writes the OS clipboard. Populate
+    // the browser's copy event now, before MyGo can supply its old cache.
+    let written = false
+    function fill(e) {
+      if (!e.clipboardData) return
+      consume(e)
+      e.clipboardData.setData('text/plain',text)
+      written = true
+    }
+    document.addEventListener('copy',fill,true)
+    try {
+      if (document.execCommand?.('copy') && written) return
+    } catch {
+      // Some embedded browsers disable the legacy copy command.
+    } finally {
+      document.removeEventListener('copy',fill,true)
+    }
+    navigator.clipboard?.writeText(text).catch(()=>{})
   }
 
   // Use the active pane's text queue, including for repeats. Unsupported named
@@ -214,10 +230,9 @@
     const ctrl = e.ctrlKey
     // mygo treats Command as Ctrl, even for Ctrl+C with no selection.
     if (letter === 'c' && (cmd || (!mac && ctrl && e.shiftKey))) {
-      // Even if synthetic clipboard events are unavailable, never interrupt.
-      e.stopImmediatePropagation()
-      if (copySelection(e.target)) e.preventDefault()
-      return
+      // Never send SIGINT or copy a stale selection on an empty Cmd+C.
+      consume(e)
+      return copySelection()
     }
     // Keep browser commands out of the PTY without blocking browser defaults.
     if (cmd && /^[lrtwqxz]$/.test(letter)) return e.stopImmediatePropagation()

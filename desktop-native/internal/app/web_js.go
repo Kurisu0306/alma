@@ -24,16 +24,24 @@ func (a *App) WebContent() *ui.Content {
 	const key = "almaHerdrTerminalFocused"
 	const retry = "almaWebRetryF5"
 	js.Global().Set(key, false)
+	// Read the current selection only on demand. A terminal can change its
+	// selection without a focus change, including during a mouse drag.
+	js.Global().Set("almaTerminalSelection", js.FuncOf(func(js.Value, []js.Value) any {
+		if a.webTerm == nil {
+			return ""
+		}
+		return a.webTerm.selText()
+	}))
 	js.Global().Set(retry, false)
 	route := newWebHerdrRoute()
 	return ui.View(func(c *ui.Context) {
-		was, wasRetry := a.webTerm, a.webRetryF5
-		a.webTerm, a.webRetryF5 = false, false
+		wasFocused, wasRetry := a.webTerm != nil, a.webRetryF5
+		a.webTerm, a.webRetryF5 = nil, false
 		route.restore(a)
 		a.View(c)
 		route.remember(a)
-		if a.webTerm != was {
-			js.Global().Set(key, a.webTerm)
+		if focused := a.webTerm != nil; focused != wasFocused {
+			js.Global().Set(key, focused)
 		}
 		if a.webRetryF5 != wasRetry {
 			js.Global().Set(retry, a.webRetryF5)

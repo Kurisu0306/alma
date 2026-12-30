@@ -32,6 +32,7 @@ test('only map regular output images already cached by Herdr', async t => {
 
 function page(platform='MacIntel',overrides={}) {
   const events = {}
+  const navigator = {platform}
   const document = {}
   const window = {fetch:x=>x,addEventListener:(type,fn)=>{
     const prev = events[type]
@@ -44,24 +45,37 @@ function page(platform='MacIntel',overrides={}) {
     constructor(type,init) { Object.assign(this,init,{type}) }
   }
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../subpath.js'),'utf8'),{
-    window,document,URL,location,navigator:{platform},KeyboardEvent,Request,Response,
-    MessageEvent:KeyboardEvent,InputEvent:KeyboardEvent,ClipboardEvent:KeyboardEvent,DataTransfer:class {},
+    window,document,URL,location,navigator,KeyboardEvent,Request,Response,
+    MessageEvent:KeyboardEvent,InputEvent:KeyboardEvent,
     XMLHttpRequest:Element,HTMLAnchorElement:Element,HTMLImageElement:Element,HTMLMediaElement:Element
   })
-  return {window,events,document}
+  return {window,events,document,navigator}
 }
 
 function terminalPage(platform) {
-  const {window,document,events} = page(platform,{almaHerdrTerminalFocused:true,devicePixelRatio:2})
+  const {window,document,events,navigator} = page(platform,{almaHerdrTerminalFocused:true,devicePixelRatio:2,
+    almaTerminalSelection:()=> 'selected'})
   const parentNode = {}
   const received = []
+  document.removeEventListener = (key,fn)=>{
+    assert.equal(events[key],fn)
+    delete events[key]
+  }
+  document.execCommand = cmd=>{
+    assert.equal(cmd,'copy')
+    const ev = {clipboardData:{setData:(type,text)=>received.push([type,text])},
+      preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){this.stopped=true}}
+    events.copy(ev)
+    assert.ok(ev.defaultPrevented && ev.stopped)
+    return true
+  }
   const t = document.activeElement = {matches:()=>true,parentNode,
     style:{height:'18px',top:'115px'},dispatchEvent:e=>received.push([e.type,e.data ?? e.key])}
   const press = opts=>events.keydown({target:t,key:'Backspace',metaKey:false,altKey:false,isTrusted:true,
     preventDefault(){this.defaultPrevented=true},stopImmediatePropagation(){this.stopped=true},...opts})
   const pointer = {target:{matches:()=>true,parentNode},pointerId:1,isTrusted:true,
     button:0,pointerType:'mouse',clientX:100,clientY:80}
-  return {window,events,received,t,press,pointer}
+  return {window,events,document,navigator,received,t,press,pointer}
 }
 
 test('MyGo focus routes Cmd+Backspace independently of caret pixels and screen sockets',()=>{
@@ -94,7 +108,7 @@ test('A drag can focus and copy from a terminal without an open screen socket',(
   events.pointerdown(pointer)
   window.almaHerdrTerminalFocused = true
   events.pointerup({...pointer,clientX:150})
-  assert.deepEqual(received,[['copy',undefined]])
+  assert.deepEqual(received,[['text/plain','selected']])
 })
 
 test('Terminal requests native copy only after a left-button drag and never sends Ctrl+C',()=>{
@@ -111,7 +125,7 @@ test('Terminal requests native copy only after a left-button drag and never send
   events.pointerdown(pointer);events.pointerup(up)
   window.almaHerdrTerminalFocused = false
   events.pointerdown(pointer);events.pointerup(up)
-  assert.deepEqual(received,[['copy',undefined]])
+  assert.deepEqual(received,[['text/plain','selected']])
 })
 
 test('Terminal modified Backspace uses the text queue at multiple font sizes, skipping IME',()=>{
@@ -170,11 +184,32 @@ test('F5 stays with a terminal or a retryable turn and otherwise reloads normall
   assert.deepEqual(received,[])
 })
 
+test('Cmd+C copies the current terminal selection synchronously, never the previous clipboard',()=>{
+  const {window,events,received,press,pointer} = terminalPage('MacIntel')
+  events.pointerdown(pointer)
+  events.pointerup({...pointer,clientX:150})
+  window.almaTerminalSelection = ()=> '中文\nsecond line'
+  press({key:'c',metaKey:true})
+  assert.equal(events.copy,undefined)
+  window.almaTerminalSelection = ()=> ''
+  press({key:'c',metaKey:true})
+  assert.deepEqual(received,[['text/plain','selected'],['text/plain','中文\nsecond line']])
+})
+
+test('Terminal falls back to the Clipboard API if the browser disables execCommand',()=>{
+  const {document,navigator,events,press,received} = terminalPage('MacIntel')
+  document.execCommand = ()=>{throw Error('blocked')}
+  navigator.clipboard = {writeText:async text=>received.push(text)}
+  press({key:'c',metaKey:true})
+  assert.equal(events.copy,undefined)
+  assert.deepEqual(received,['selected'])
+})
+
 test('Terminal copy is independent of interrupt and browser paste retains its default action',()=>{
   const {press,received} = terminalPage('MacIntel')
   press({key:'c',metaKey:true})
   press({key:'c',ctrlKey:true})
-  assert.deepEqual(received,[['copy',undefined],['beforeinput','\x03']])
+  assert.deepEqual(received,[['text/plain','selected'],['beforeinput','\x03']])
   for (const key of 'vlrtwqxz') {
     let stopped=false
     press({key,metaKey:true,preventDefault:()=>assert.fail(key),stopImmediatePropagation(){stopped=true}})
@@ -190,7 +225,7 @@ test('Terminal copy is independent of interrupt and browser paste retains its de
       stopImmediatePropagation(){stopped=true}})
     assert.equal(stopped,true)
   }
-  assert.deepEqual(linux.received,[['copy',undefined]])
+  assert.deepEqual(linux.received,[['text/plain','selected']])
 })
 
 test('Shortcut dispatcher skips inactive targets, IMEs, mixed modifiers and native bindings',()=>{
