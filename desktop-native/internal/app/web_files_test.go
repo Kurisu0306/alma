@@ -280,3 +280,60 @@ func TestWebOutputOpen(t *testing.T) {
 		t.Fatalf("downloads = %+v", *dls)
 	}
 }
+
+func TestWebHerdrFileCardActions(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+	for _, tc := range []struct {
+		file, menu string
+		preview    bool
+	}{
+		{"note.MD", "Preview in sidebar", true},
+		{"list.csv", "Preview in sidebar", true},
+		{"plot.png", "Preview in sidebar", true},
+		{"page.html", "Preview", false}, // no browser hook in native tests
+		{"bundle.zip", "", false},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			dls := withWebFileUI(t)
+			a := New()
+			a.client = api.NewClient("http://srv:39761")
+			path := "/mnt/data/" + tc.file
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Fill().Padding(8).Children(func() { a.hdcFileCard(c, a.palette(c), path) })
+			}, 420, 120)
+			tt.Frame()
+			tt.Click("Open " + tc.file)
+			tt.Frame()
+			s := a.artS()
+			if tc.preview {
+				if s.files.pending != path || s.tab != artTabFiles || len(*dls) != 0 {
+					t.Fatalf("preview path %q tab %q downloads %v", s.files.pending, s.tab, *dls)
+				}
+			} else if len(*dls) != 1 || (*dls)[0].name != tc.file {
+				t.Fatalf("download fallback %v", *dls)
+			}
+			before := len(*dls)
+			tt.Click("Download file")
+			tt.Frame()
+			if len(*dls) != before+1 || (*dls)[before].name != tc.file {
+				t.Fatalf("arrow downloads %v", *dls)
+			}
+			tt.RightClick("Open " + tc.file)
+			tt.Frame()
+			menu := strings.Join(tt.Menu(), "|")
+			if !strings.Contains(menu, "Download file") || !strings.Contains(menu, "Copy path") ||
+				(tc.menu == "" && strings.Contains(menu, "Preview")) || !strings.Contains(menu, tc.menu) {
+				t.Fatalf("menu %s", menu)
+			}
+			if err := tt.ChooseMenuItem("Download file"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if len(*dls) != before+2 {
+				t.Fatalf("menu downloads %v", *dls)
+			}
+		})
+	}
+}

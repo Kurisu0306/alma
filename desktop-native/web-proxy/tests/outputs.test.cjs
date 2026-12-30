@@ -54,7 +54,7 @@ test('client uses subpath, retains page, user text, and handles receipt-only mes
   const rows=await feed([user,reply,receipt,{kind:'assistant',text:'已发送。'}])
   assert.deepEqual(rows[0],user)
   assert.ok(rows[1].text.includes('https://example.test/ide/23002/api/alma-web/output?pane=hc%3At7&path=%2Fmnt%2Fdata%2Freport.md&before=456'))
-  assert.match(rows[1].text,/预览/)
+  assert.match(rows[1].text,/^\[报告 · report\.md\]\([^)]+before=456&preview=1\)  \[↓ MD\]\([^)]+before=456\)/)
   assert.match(rows[3].text,/!\[示例 1.png\]/)
   const list=Array.from({length:6},(_,i)=>'- [图](file://'+photo.replace('1',i)+')').join('\n')
   const res=await feed([receipt,{kind:'assistant',text:list}],{before:'456'})
@@ -336,7 +336,7 @@ test('a delayed Codex lookup cannot populate a replacement session or block its 
   await started.promise
   const current=await (await load('new','new-model')).json()
   assert.equal(current.settings.model,'new-model')
-  assert.match(current.page.items[0].text,/预览/)
+  assert.match(current.page.items[0].text,/before=3000000&preview=1/)
   lookup.resolve(Response.json({model:'old-model',effort:'high'}))
   assert.equal((await (await previous).json()).settings.model,null)
 })
@@ -371,4 +371,31 @@ test('session_changed immediately retires the old output map, pending pages and 
   assert.equal(c.fileURL(file,true),undefined)
   await c.chat(Response.json({session_id:'second',page:{end:78,items:[reply]}}),q)
   assert.equal(new URL(c.fileURL(file,true)).searchParams.get('before'),'78')
+})
+
+test('verified file names preview, including receipt-only HTML, with distinct download URLs',async()=>{
+  const page='/mnt/data/demo.html'
+  const c=client({fetch:async()=>Response.json([report,page,html].map(file=>({file,size:123,mtime:77})))})
+  const [md,web]=await deliver(c,[reply,{kind:'assistant',text:'[demo](sandbox:'+page+')'}])
+  assert.ok(md.text.startsWith('[报告 · report.md](file://'+report+')  [↓ MD]('))
+  assert.match(web.text,/^\[demo · demo.html\]\([^)]+&preview=1\)  \[↓ HTML\]\([^)]+before=999\)/)
+  const sent=JSON.parse(JSON.stringify(widget).replace('send widget','send file').replace(
+    'their Alma chat draws it as a live widget','it shows in their Alma chat as a file they can open'))
+  const [,text]=await deliver(c,[sent,{kind:'assistant',text:'Done'}])
+  assert.match(text.text,/\[Alma · demo-test.html\]\([^)]+&preview=1\)  \[↓ HTML\]/)
+})
+test('HTML preview rejects unrelated, foreign and non-download URLs before opening a tab',()=>{
+  const c=client({open:()=>{throw Error('unexpected tab')}})
+  for (const url of ['https://foreign.test/api/files-abs-binary?download=1','/api/other?download=1',
+                     '/api/files-abs-binary?path=a.html','/api/legion/ops?download=1']) {
+    assert.equal(c.openDownload(url,'a.html'),false)
+  }
+  assert.equal(c.openDownload('/api/files-abs-binary?download=1','a.zip'),false)
+})
+test('shared HTML previews keep the original pane and explicit downloads stay unchanged',async()=>{
+  const c=client({fetch:async()=>Response.json([{file:html,size:32,mtime:77}])})
+  const href=output.replace(encodeURIComponent(photo),encodeURIComponent(html))
+  const [show,save]=await deliver(c,[linked(href),{kind:'assistant',text:'[下载 HTML]('+href+')'}])
+  assert.ok(show.text.startsWith('[画廊]('+href+'&preview=1)  [↓ HTML]('+href+')'))
+  assert.ok(save.text.startsWith('[下载 HTML]('+href+')'))
 })

@@ -234,7 +234,11 @@ func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, t
 			onArrow()
 		}
 		ar.Children(func() {
-			ui.Icon(c, msgIcArrowUpRight).Size(13, 13).TextColor(fadeColor(ar, "arrow", fg, hoverDuration))
+			icon := msgIcArrowUpRight
+			if webFileUI && arrowLabel == webDownloadLabel() {
+				icon = apIDownload
+			}
+			ui.Icon(c, icon).Size(13, 13).TextColor(fadeColor(ar, "arrow", fg, hoverDuration))
 		})
 	})
 	if b.Clicked() && !arrowHit {
@@ -269,6 +273,11 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 	}
 	localDir := !inTreeDir && !inTreeFile && !a.artWorkspaceIsRemote(s) && fileLinkIsDir(path)
 	isDir := inTreeDir || localDir
+	if webFileUI && !isDir && outViewKind(path) != outViewNone {
+		act := a.webChatFileActs(c, path, a.rcSide, false, false)
+		act.rel, act.inWs = rel, inWs
+		return act
+	}
 	openExternally := func() {
 		if mygo.App.IsReady() {
 			_ = a.rcOpenPath(path) // rc_files.go

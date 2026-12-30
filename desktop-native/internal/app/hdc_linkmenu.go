@@ -124,7 +124,11 @@ func (a *App) hdcFileMenuItems(abs string, line, col int) []ui.LinkMenuItem {
 	}
 	var items []ui.LinkMenuItem
 	preview := hdcPreviewsInDock(abs)
-	if preview {
+	if webFileUI && outViewKind(abs) != outViewNone {
+		items = append(items, ui.LinkMenuItem{Label: webFilePreviewLabel(abs), Run: run(func() {
+			a.hdcOpenLocalFile(abs, line, col, 0)
+		})})
+	} else if preview {
 		items = append(items, ui.LinkMenuItem{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: run(func() {
 			a.artOpenChatFile(abs)
 			a.w5().res.foldOnOpen = a.artS().files.pending

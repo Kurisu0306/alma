@@ -790,6 +790,11 @@ func (a *App) hdcOpenLocalFile(abs string, line, col int, mods ui.Modifiers) {
 	id, _ := a.edFavorite()
 	if mods&(ui.Super|ui.Ctrl) == 0 {
 		switch {
+		case webFileUI && outViewKind(abs) != outViewNone:
+			if !a.webPreviewChatFile(a.hdcSide(), abs, true) {
+				a.webDownloadPath(a.hdcSide(), abs)
+			}
+			return
 		case hdcPreviewsInDock(abs):
 			a.artOpenChatFile(abs)
 			a.w5().res.foldOnOpen = a.artS().files.pending

@@ -102,6 +102,15 @@ function outputClient(links) {
     }
     await Promise.all(checks)
   }
+  function fileLink(file) {
+    return file.split('/').map(part=>encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/')
+  }
+  // Verified text links go back through Herdr so Markdown opens in Files.
+  // Live messages can precede the index response. Keep their signed-in URL.
+  function documentLinks(row,title,verified,card='') {
+    const target=verified && row.readable ? 'file://'+fileLink(row.file) : row.preview
+    return '['+title+']('+target+')  [↓ '+row.ext+']('+row.download+')'+card
+  }
   function consume(s,items,before,history=false) {
     if (!Array.isArray(items)) return false
     let changed=false
@@ -131,17 +140,24 @@ function outputClient(links) {
         let card=''
         const verified=entry.source ? row?.download===endpoint(entry.source,file,entry.cursor) : row && !row.linked
         if (verified && !native.has(file) && !pending.has(file)) {
-          const path=file.split('/').map(part=>encodeURIComponent(part).replaceAll('(','%28').replaceAll(')','%29')).join('/')
+          const path=fileLink(file)
           // Herdr also scans bare image paths and would draw a second copy.
           card='[]('+(picture?'file://':'')+path+')'
           native.add(file)
           changed=true
         }
         if (card && picture && embed) card='\n\n'+card
-        if (entry.source) return original+card
+        if (entry.source) {
+          if (verified && (readable || entry.html) && !/^(?:↓|下载|download\b)/i.test(label)) {
+            changed=true
+            return documentLinks(row,label || name.replace(/[\[\]]/g,'_'),true,card)
+          }
+          return original+card
+        }
         if (!pending.get(file)?.widget) pending.delete(file)
         if (!verified && embed && picture && file.startsWith('/mnt/data/')) return original
-        const {preview,download}=urls(s.pane,entry,before)
+        const link=urls(s.pane,entry,before)
+        const {preview,download}=link
         changed=true
         const escaped=name.replace(/[\[\]]/g,'_')
         const caption=label && label!==name ? label+' · ' : ''
@@ -151,12 +167,16 @@ function outputClient(links) {
           if (pictures.length<4) pictures.push(image)
           return '[查看原图 · '+escaped+']('+preview+')'+card
         }
-        return '[↓ '+ext+' · '+caption+escaped+']('+download+')'+(readable?'  [预览]('+preview+')':'')+card
+        if (readable || entry.html) return documentLinks(link,caption+escaped,verified,card)
+        return '[↓ '+ext+' · '+caption+escaped+']('+download+')'+card
       },lookup)
       for (const r of pending.values()) {
         const name=r.name.replace(/[\[\]]/g,'_')
         if (r.widget) item.text+='\n\n[打开交互预览 · '+name+']('+r.preview+')  [下载 HTML]('+r.download+')'
-        else if (!r.picture || !s.files.has(r.file)) {
+        else if (r.readable || r.html) {
+          const row=s.files.get(r.file)
+          item.text+='\n\n'+documentLinks(r,'Alma · '+name,row && !row.linked)
+        } else if (!r.picture || !s.files.has(r.file)) {
           item.text+='\n\n[Alma · '+name+']('+(r.picture?r.preview:r.download)+')'
           if (r.picture && pictures.length<4) pictures.push('!['+name+']('+r.preview+')')
         }
@@ -367,5 +387,55 @@ function outputClient(links) {
     tab.location.replace(row.preview)
     return true
   }
-  return {chat,socket,fileURL,tree,openHTML,history,needsFocus:pane=>active?.pane!==pane}
+  // A normal workspace card need not have an Outputs entry. Only use its
+  // existing download endpoint, and never insert the file into the tab DOM.
+  function openDownload(href,name) {
+    const u=new URL(href,location.href)
+    if (!window.open || u.origin!==base.origin || u.username || u.password || !/\.html?$/i.test(name) ||
+        u.searchParams.get('download')!=='1' ||
+        !/^\/api\/(?:files-abs-binary|workspaces\/[^/]+\/files-binary\/.+)$/.test(u.pathname)) return false
+    const tab=window.open('about:blank','_blank')
+    if (!tab) return false
+    tab.opener=null
+    const doc=tab.document
+    doc.title=name
+    // Apply the same restrictions as the gateway's widget preview.
+    const policy=doc.createElement('meta')
+    policy.httpEquiv='Content-Security-Policy'
+    policy.content="default-src 'none'; frame-src 'self' about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"
+    doc.head.append(policy)
+    const frame=doc.createElement('iframe')
+    frame.title=name
+    frame.setAttribute('sandbox','allow-scripts')
+    frame.referrerPolicy='no-referrer'
+    frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0'
+    const limit=1024*1024
+    window.fetch(u.href,{redirect:'error',signal:AbortSignal.timeout(15000)}).then(async res=>{
+      if (!res.ok || !res.body || Number(res.headers.get('content-length'))>limit) {
+        await res.body?.cancel()
+        throw Error()
+      }
+      const reader=res.body.getReader(), decoder=new TextDecoder()
+      let html='',size=0
+      for (;;) {
+        const {done,value}=await reader.read()
+        if (done) break
+        size+=value.length
+        if (size>limit) { await reader.cancel(); throw Error() }
+        html+=decoder.decode(value,{stream:true})
+      }
+      if (tab.closed || tab.document!==doc) return
+      frame.srcdoc=html+decoder.decode()
+      doc.body.append(frame)
+    }).catch(()=>{
+      if (tab.closed || tab.document!==doc) return
+      tab.close()
+      const link=document.createElement('a')
+      link.download=name
+      link.href=u.href
+      link.click()
+    })
+    return true
+  }
+  return {chat,socket,fileURL,tree,openHTML,openDownload,history,needsFocus:pane=>active?.pane!==pane}
 }

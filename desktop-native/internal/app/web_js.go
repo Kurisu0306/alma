@@ -105,6 +105,13 @@ func webPreviewHTML(path string) (opened bool) {
 	return o.Truthy() && o.Get("openHTML").Type() == js.TypeFunction && o.Call("openHTML", path).Truthy()
 }
 
+// Use the same signed-in download URL when no verified output row exists.
+func webPreviewDownload(href, name string) (opened bool) {
+	defer func() { _ = recover() }()
+	o := js.Global().Get("almaWebOutputs")
+	return o.Truthy() && o.Get("openDownload").Type() == js.TypeFunction && o.Call("openDownload", href, name).Truthy()
+}
+
 // Web builds can resolve earlier output pages without extending the visible chat.
 func webOutputHistory(pane string, known int) (result string) {
 	defer func() { _ = recover() }()
