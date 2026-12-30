@@ -4,7 +4,7 @@ This optional Linux deployment runs the native MyGo Web client from this checkou
 
 ## What the gateway changes
 
-- Web requests, WebSockets, file downloads and browser navigation work below a URL prefix. The terminal adapter handles selection, clipboard and editing shortcuts.
+- Web requests, WebSockets, file downloads and browser navigation work below a URL prefix. The terminal adapter handles selection, clipboard and editing shortcuts. F5 reaches a focused terminal or a retryable chat with the F5 binding. Otherwise the browser can reload the page. Browser-reserved tab shortcuts such as Cmd+T and Cmd+W remain browser commands.
 - The MyGo Web client remembers the Herdr page and chat or terminal mode in each tab's sessionStorage. On reload it checks the host, workspace and session against a live snapshot. A user action or an explicit URL takes priority. Only a unique session match may follow a changed pane address. Returning to Alma before refreshing keeps Alma open.
 - In a focused Codex terminal, open `/status` and switch to Session. Enter copies the session ID by default, or the selected row’s visible value. This Web shortcut requires the live panel to match the pane’s known session ID. General OSC 52 forwarding still needs server support.
 - The Web build uses Alma's own directory browser. The compatibility checker verifies the deployed Web assets against the release manifest and compares the running gateway’s WebAssembly hash. The gateway requires the local build and stops at startup if its loader or WASM is missing.
@@ -40,6 +40,8 @@ alma-web check
 The deployment script checks for a clean checkout, tests the gateway, builds WebAssembly with almapack, saves replaced files under the installation's backup directory and switches the asset symlink. It records the commit and file hashes in `.web-release.json`. The check compares that manifest with the installation and the checkout. The script does not fetch a branch, publish changes or restart services. A change to the long-running Core bridge itself needs a separate restart in a maintenance window.
 
 The Web build stays at the deployed Git revision when the server updates. To take a new upstream interface, review and merge the upstream changes into the fork, retest and deploy the new revision. Reload browser tabs after deployment. If a client update needs to be reverted, deploy a clean checkout of the previous known-good commit and restart the gateway.
+
+`alma-web status` shows the current checks and `alma-web report` shows the last upgrade notice. Known launcher failures include a short diagnostic without private paths or command lines. A failed launcher test runs again on the next live check. Run `alma-web check` for an immediate full check. A successful recheck of the same active version supersedes its warning. Rollback notices remain visible until acknowledged or superseded by a new upgrade.
 
 ## Tests
 

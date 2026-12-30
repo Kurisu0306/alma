@@ -128,11 +128,12 @@ function revision(paths) {
   for (const file of paths) h.update(file).update(fs.readFileSync(path.join(__dirname,file)))
   return h.digest('hex')
 }
-function run(cmd, args, timeout=30000) {
+function run(cmd, args, timeout=30000, onFailure) {
   const result = spawnSync(cmd,args,{cwd:__dirname,encoding:'utf8',timeout,
     env:{HOME:require('node:os').homedir(),LANG:'C.UTF-8',PATH:require('node:os').homedir()+'/.local/bin:/usr/local/bin:/usr/bin:/bin'}})
   if (result.status === 0) return 'ok'
-  console.error('[compat]',args[0],result.error?.code || result.signal || 'failed',
+  if (onFailure) onFailure(result)
+  else console.error('[compat]',args[0],result.error?.code || result.signal || 'failed',
     (result.stderr || result.stdout || '').slice(-700))
   return 'failed'
 }
@@ -147,6 +148,7 @@ function summary(data) {
   const lines = ['Alma compatibility '+data.observed+(stale ? ' [stale]' : '')+
     '  live='+ (issues.length ? 'review('+issues.join(',')+')' : 'ok')+
     '  web-tests='+data.webTests+'  agents='+data.agents]
+  if (upgrades.launcherHint(data)) lines.push('  启动器测试未通过，'+upgrades.launcherHint(data))
   for (const [i,r] of data.releases.entries())
     lines.push('  '+(i ? 'staged' : 'active')+' '+r.version+'  folder='+(r.local ? r.picker+'  web='+r.local.slice(0,12) : 'review')+
       '  isolated-core='+r.core+(r.review?.length ? '  review='+r.review.join(',') : '')+
@@ -188,7 +190,14 @@ async function check(force) {
   data.observed = now()
   if (changed) {
     data.webTests = run(process.execPath,['--test',...files().filter(f=>f.endsWith('.test.cjs'))])
-    data.agents = run('/usr/bin/python3',['-B','tests/test_agents.py'])
+  }
+  // Launchers live outside the Web release and can be fixed independently.
+  if (changed || data.agents === 'failed') {
+    delete data.launcherFailure
+    data.agents = run('/usr/bin/python3',['-B','tests/test_agents.py'],30000, failure=>{
+      data.launcherFailure = upgrades.launcherFailure(failure)
+      console.error('[compat] launcher tests:',data.launcherFailure || 'failed')
+    })
   }
   save(data)
   for (const item of data.releases) {
@@ -198,18 +207,21 @@ async function check(force) {
     } catch { item.core = 'failed' }
     save(data)
   }
-  if (event) {
-    data.live = await live(data.releases[0])
+  const review = event || upgrades.recheck(previous,running)
+  if (review) {
+    if (changed) data.live = await live(data.releases[0])
     const confirmed = upgrades.supervisor(versions(await get('/api/update/status'))[0])
-    if (confirmed.version !== event.to || !confirmed.stable ||
+    if (confirmed.version !== review.to || !confirmed.stable ||
         JSON.stringify(confirmed.failed) !== JSON.stringify(running.failed)) return
-    const notice = upgrades.result(event,data)
+    const notice = upgrades.result(review,data)
     if (!notice) return
-    data.observed = notice.id
-    data.upgrade = {version:confirmed.version,failed:confirmed.failed,
-      reports:[notice,...previous.reports].slice(0,10)}
-    save(data)
-    console.log(upgrades.format(data))
+    if (event || notice.detail !== previous.reports[0].detail) {
+      data.observed = notice.id
+      data.upgrade = {version:confirmed.version,failed:confirmed.failed,
+        reports:[notice,...previous.reports].slice(0,10)}
+      save(data)
+      console.log(upgrades.format(data))
+    }
   }
   const ok = data.webTests === 'ok' && data.agents === 'ok' && Object.values(data.live).every(Boolean) &&
     data.releases.every(r=>r.picker === 'ok' && r.core === 'ok' && !r.review?.length)

@@ -67,3 +67,50 @@ test('report lists all failures without leaking raw logs or private paths',()=>{
   assert.ok(!JSON.stringify(notice).includes('/private'))
   assert.match(result(transition(next,{...prev,stable:true}),{...data,releases:[{version:a}]}).title,/回退/)
 })
+
+test('a successful recheck supersedes a legacy warning for the active upgrade only',()=>{
+  const {recheck} = require('../upgrade-report.cjs')
+  const data = fixture()
+  data.agents = 'failed'
+  const previous = {...next,reports:[result(event,data)]}
+  const retry = recheck(previous,next)
+  assert.deepEqual(retry,event)
+  assert.equal(result(retry,data).warning,true)
+  data.agents = 'ok'
+  const recovered = result(retry,data)
+  assert.equal(recovered.warning,false)
+  assert.equal(recovered.version,previous.reports[0].version)
+  assert.equal(recheck({...previous,reports:[recovered,...previous.reports]},next),null)
+  assert.equal(recheck(previous,{...next,stable:false}),null)
+  assert.equal(recheck(previous,{...next,version:'0.4.3102'}),null)
+  for (const version of [b+' → '+a,b+' 启动失败，当前运行 '+a,a+' → '+a]) {
+    const rollback = {...prev,reports:[{version,warning:true}]}
+    assert.equal(recheck(rollback,{...prev,stable:true}),null)
+  }
+})
+
+test('only safe launcher failure hints reach the card and CLI',()=>{
+  const {launcherFailure} = require('../upgrade-report.cjs')
+  const {summary} = require('../compat.cjs')
+  const data = {...fixture(),agents:'failed'}
+  for (const [err,hint] of [
+    [{stderr:'...Invalid Personal CODEX_HOME\nERROR: test_concrete_wrapper_prefixes (Routing)\n/private'},'Personal'],
+    [{stderr:'.sCannot resolve Codex home: /private'},'Company Dev'],
+    [{stderr:'FAIL: test_concrete_wrapper_prefixes (Routing) /private'},'启动参数'],
+    [{stderr:'ERROR: test_real_launcher_default_and_overrides (Routing) /private'},'默认入口'],
+    [{error:{code:'ETIMEDOUT'}},'超时']
+  ]) {
+    data.launcherFailure = launcherFailure(err)
+    for (const text of [summary(data),result(event,data).detail]) {
+      assert.ok(text.includes(hint),text)
+      assert.ok(!text.includes('/private'))
+    }
+  }
+  assert.equal(launcherFailure({stderr:'unexpected error /private'}),undefined)
+  data.launcherFailure = '/private'
+  assert.ok(!result(event,data).detail.includes('/private'))
+  data.agents = 'ok'
+  data.launcherFailure = 'personalHome'
+  assert.equal(result(event,data).warning,false)
+  assert.ok(!summary(data).includes('CODEX_HOME'))
+})
