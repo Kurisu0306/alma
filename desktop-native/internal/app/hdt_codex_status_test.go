@@ -20,9 +20,7 @@ func TestHdtCodexStatusCopy(t *testing.T) {
 	check := func(screen, want string, change func(*hdtScreenState)) {
 		t.Helper()
 		st := &hdtScreenState{paneID: "p1", pinned: true, focused: true}
-		for _, line := range strings.Split(screen, "\n") {
-			st.rows = append(st.rows, &hdtRow{text: []rune(line)})
-		}
+		st.shown = screen
 		if change != nil {
 			change(st)
 		}
@@ -34,6 +32,21 @@ func TestHdtCodexStatusCopy(t *testing.T) {
 	check(selectRow("Session"), id, nil)
 	check(selectRow("ChatGPT workspace"), workspace, nil)
 	check(selectRow("Thread name"), "task: 3D", nil)
+	// Codex 0.180.0 at 38–60 columns wraps the ID and shortens the
+	// footer. A copy confirmation can temporarily occupy the title.
+	narrow := "  >_ Session status  v0.180.0\n  ‹  Configuration   Session \n" +
+		"  Collaboration mode:  Default\n  Session:\n                " + id[:20] + "\n                " + id[20:] +
+		"\n  ←→  ↑/↓/j/k  c all  esc"
+	check(narrow, id, nil)
+	marked := strings.Replace(strings.Replace(narrow, "  Session:", "› Session:", 1), "c all", "enter copy c all", 1)
+	check(marked, id, nil)
+	check(strings.Replace(marked, ">_ Session status  v0.180.0", "Sent Session · try pasting", 1), id, nil)
+	check(strings.Replace(marked, id[20:], "", 1), "", nil)
+	check(strings.Replace(marked, "› Session:", "  Session:", 1), "", nil)
+	check(strings.Replace(marked, "esc", "esc cancel", 1), "", nil)
+	check(strings.Replace(marked, "  Collaboration mode:", "› Collaboration mode:", 1), "", nil)
+	check(strings.Replace(status, "task: 3D", "task: 3D\n                       wrap: more text", 1), id, nil)
+	check(strings.Replace(status, id, "\x1b[7m"+id+"\x1b[0m", 1), id, nil)
 	check(status+"$ ", "", nil)
 	check(strings.Replace(status, id, workspace, 1), "", nil)
 	check(strings.Replace(status, "Session status", "Session log", 1), "", nil)

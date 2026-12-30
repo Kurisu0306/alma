@@ -196,6 +196,16 @@ test('Cmd+C copies the current terminal selection synchronously, never the previ
   assert.deepEqual(received,[['text/plain','selected'],['text/plain','中文\nsecond line']])
 })
 
+test('Codex status can copy during Enter without reading the mouse selection',()=>{
+  const {document,window,received,events} = terminalPage('MacIntel')
+  assert.equal(window.almaCopyTerminalText('session-id'),true)
+  assert.deepEqual(received,[['text/plain','session-id']])
+  assert.equal(events.copy,undefined)
+  document.execCommand = ()=>false
+  assert.equal(window.almaCopyTerminalText('session-id'),false)
+  assert.equal(events.copy,undefined)
+})
+
 test('Terminal falls back to the Clipboard API if the browser disables execCommand',()=>{
   const {document,navigator,events,press,received} = terminalPage('MacIntel')
   document.execCommand = ()=>{throw Error('blocked')}

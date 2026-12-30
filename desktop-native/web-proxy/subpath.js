@@ -194,7 +194,13 @@
   }
   function copySelection() {
     const text = window.almaTerminalSelection?.()
-    if (!text) return
+    if (text && !copyTerminalText(text)) navigator.clipboard?.writeText(text).catch(()=>{})
+  }
+
+  // The Codex status panel calls this during Enter, with no mouse selection.
+  window.almaCopyTerminalText = copyTerminalText
+  function copyTerminalText(text) {
+    if (!text) return false
     // A synthetic ClipboardEvent never writes the OS clipboard. Populate
     // the browser's copy event now, before MyGo can supply its old cache.
     let written = false
@@ -206,13 +212,13 @@
     }
     document.addEventListener('copy',fill,true)
     try {
-      if (document.execCommand?.('copy') && written) return
+      return !!document.execCommand?.('copy') && written
     } catch {
       // Some embedded browsers disable the legacy copy command.
+      return false
     } finally {
       document.removeEventListener('copy',fill,true)
     }
-    navigator.clipboard?.writeText(text).catch(()=>{})
   }
 
   // Use the active pane's text queue, including for repeats. Unsupported named

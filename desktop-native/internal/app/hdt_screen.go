@@ -200,6 +200,7 @@ func (st *hdtScreenState) lay(l hdtLay, shown string, fs herdr.ScreenState) {
 		return
 	}
 	st.layKey = key
+	st.shown = shown
 	st.rawLines = 0
 	if fs.Text != "" {
 		st.rawLines = strings.Count(fs.Text, "\n") + 1
@@ -535,6 +536,7 @@ type hdtScreenState struct {
 
 	// Layout.
 	layKey   string
+	shown    string // last painted screen before client reflow, including repaint-only updates
 	built    hdtBuilt // what the last build laid out
 	rawLines int
 	rows     []*hdtRow

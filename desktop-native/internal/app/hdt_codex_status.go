@@ -1,6 +1,10 @@
 package app
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
 
 // Codex /status initially selects a tab but no row. In the Session tab
 // Enter copies this pane's session ID by default. Once a row is selected,
@@ -10,53 +14,52 @@ func (st *hdtScreenState) codexStatusCopy(pane *hdtPane) string {
 		!st.focused || !st.pinned || st.history != nil || st.composing != "" || !st.sel.empty() {
 		return ""
 	}
-	// Only the bottom panel of the live screen counts. Never act on an
-	// earlier status in scrollback or an unrelated UUID (e.g. workspace).
-	i := len(st.rows)
-	prev := func() string {
-		for i > 0 {
-			i--
-			if line := strings.TrimSpace(string(st.rows[i].text)); line != "" {
-				return line
-			}
-		}
+	// Use the same live overlay as Chat, before Web reflow splits its rows.
+	panel := herdr.ParseCodexStatus(st.shown)
+	if panel.Tab != "Session" {
 		return ""
 	}
-	footer := prev()
-	if !strings.Contains(footer, "j/k select") || !strings.HasSuffix(footer, "esc close") {
-		return ""
-	}
-	selected, session := "", ""
-	for range 12 {
-		line := prev()
-		if strings.Join(strings.Fields(line), " ") == "Overview Configuration Session" {
-			if !strings.HasPrefix(prev(), ">_ Session status") || session != pane.SessionID ||
-				strings.Contains(footer, "enter copy") != (selected != "") {
+	var session, selected, label string
+	var marked, seenSession, seenSelection bool
+	for _, line := range strings.Split(panel.Body, "\n") {
+		// Narrow terminals put the UUID on indented continuation lines.
+		// Do not confuse a wrapped thread title with a new field.
+		if strings.HasPrefix(line, "    ") {
+			if label == "" {
 				return ""
 			}
-			if selected != "" {
-				return selected
+			part := strings.TrimSpace(line)
+			if label == "Session" {
+				session += part
 			}
-			return session
+			if marked {
+				selected += part
+			}
+			continue
 		}
-		row, marked := strings.CutPrefix(line, "›")
-		label, value, ok := strings.Cut(strings.TrimSpace(row), ":")
-		if !ok {
+		row, marker := strings.CutPrefix(strings.TrimSpace(line), "›")
+		key, value, ok := strings.Cut(strings.TrimSpace(row), ":")
+		if !ok || key == "" || marker && seenSelection {
 			return ""
 		}
-		value = strings.TrimSpace(value)
+		label, marked = key, marker
 		if label == "Session" {
-			if session != "" {
+			if seenSession {
 				return ""
 			}
-			session = value
+			seenSession = true
+			session = strings.TrimSpace(value)
 		}
 		if marked {
-			if selected != "" || value == "" {
-				return ""
-			}
-			selected = value
+			seenSelection = true
+			selected = strings.TrimSpace(value)
 		}
 	}
-	return ""
+	if session != pane.SessionID || panel.EnterCopy != seenSelection {
+		return ""
+	}
+	if seenSelection {
+		return selected
+	}
+	return session
 }

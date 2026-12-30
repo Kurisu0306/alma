@@ -133,6 +133,12 @@ func webOutputHistory(pane string, known int) (result string) {
 // Write during the key gesture. A denied clipboard permission must not
 // leave a misleading success message on the terminal.
 func (a *App) webCopyStatus(st *hdtScreenState, text string) {
+	// As with Cmd+C, the browser can allow a synchronous copy while
+	// denying the asynchronous Clipboard API in an embedded page.
+	if copyText := js.Global().Get("almaCopyTerminalText"); copyText.Type() == js.TypeFunction && copyText.Invoke(text).Truthy() {
+		a.showToast(i18n.T("common.copied", "Copied"))
+		return
+	}
 	cb := js.Global().Get("navigator").Get("clipboard")
 	if !cb.Truthy() || cb.Get("writeText").Type() != js.TypeFunction {
 		st.built.services.WriteClipboard(text) // MyGo's plain HTTP fallback
