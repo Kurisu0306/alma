@@ -137,6 +137,29 @@ func TestQuotaFit(t *testing.T) {
 	}
 }
 
+func TestWebQuotaRemoteAccounts(t *testing.T) {
+	week := quotaWin("Weekly", 23)
+	week.Group = "Gemini Models"
+	far := quotaAcct("remote", "agy", week)
+	far.Machine = "Ubuntu"
+	near := quotaAcct("local", "agy", week)
+	g := &quotaGlance{read: true}
+	g.webDefaultWeekly(true, []*api.QuotaAccount{&far, &near})
+	if g.webWeekly != near.ID {
+		t.Fatalf("expected local default, got %q", g.webWeekly)
+	}
+	g.webDefaultWeekly(true, []*api.QuotaAccount{&far})
+	if g.webWeekly != "" || len(g.shownWindows(far.ID)) != 0 {
+		t.Fatal("a remote login inherited the local Gemini default")
+	}
+	g.readWebChoices([]byte(`{"Pins":["remote"],"Windows":{"remote":["Gemini Models|Weekly"]}}`))
+	chosen := quotaChosen([]*api.QuotaAccount{&near, &far}, g.pinned(), g.windows())
+	g.webDefaultWeekly(true, chosen)
+	if len(chosen) != 1 || chosen[0] != &far || !slices.Equal(g.shownWindows(far.ID), []string{quotaWinID(week)}) {
+		t.Fatal("explicit remote choices must survive a local login")
+	}
+}
+
 func TestWebQuotaWeekly(t *testing.T) {
 	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
 	cvLocalPath = func() string { return store }
@@ -303,7 +326,7 @@ func TestQuotaGlance(t *testing.T) {
 	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
 	cvLocalPath = func() string { return store }
 	t.Cleanup(func() { localFiles.flush(); cvLocalPath = path })
-	env := newHdtLayoutHarness(t, 1200, &hdtLayoutHost{}, true, 260)
+	env := newHdtLayoutHarness(t, 1200, &hdtLayoutHost{cols: 100, rows: 30}, true, 260)
 	a, tt := env.a, env.tt
 	a.client = api.NewClient(srv.URL)
 	frames := func(n int) {
@@ -447,6 +470,11 @@ func TestQuotaGlance(t *testing.T) {
 		}
 	}
 	// Room for three: the chosen ones stay, one that Alma picked goes.
+	// At 260px the Linux fallback font can fit all four figures.
+	for width := float32(245); width >= 200 && tt.HasText("62%"); width -= 15 {
+		a.sb.width = width
+		frames(25)
+	}
 	foots("narrow", "24%", "98%", "20%")
 	a.sb.width = 320
 	frames(60)

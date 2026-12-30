@@ -366,7 +366,8 @@ func (g *quotaGlance) webDefaultWeekly(local bool, chosen []*api.QuotaAccount) {
 		return
 	}
 	for _, q := range chosen {
-		if quotaVendor(q) != "agy" || q.ID == "" {
+		// The local server can also report WSL and remote machine logins.
+		if q.Machine != "" || quotaVendor(q) != "agy" || q.ID == "" {
 			continue
 		}
 		for _, w := range q.Windows {
