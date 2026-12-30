@@ -91,10 +91,21 @@ class Routing(unittest.TestCase):
             (root / "scripts").mkdir()
             (root / "codex/current/bin").mkdir(parents=True)
             (root / "codex/current/bin/codex.js").touch()
-            for file in ("codex-personal-isolation.py", "codex-local-state.py"):
-                (root / "scripts" / file).write_text("")
+            homes = root / "private/homes"
+            for entry in agent.ENTRIES:
+                (homes / entry).mkdir(parents=True)
+            (root / "codex/homes").symlink_to(homes, target_is_directory=True)
+            (root / "scripts/codex-local-state.py").write_text("")
+            (root / "scripts/codex-personal-isolation.py").write_text(
+                "import sys\nfrom pathlib import Path\n"
+                "assert sys.argv[1:3] == ['--print-home', '--']\n"
+                "print((Path(__file__).parents[1] / 'codex/homes/personal').resolve(strict=True))\n"
+            )
             node = root / "codex/node"
-            node.write_text("#!/usr/bin/python3 -I\nimport sys,json\nprint(json.dumps(sys.argv[2:]))\n")
+            node.write_text(
+                "#!/usr/bin/python3 -I\nimport sys,json,os\n"
+                "print(json.dumps([os.environ['CODEX_HOME'], sys.argv[2:]]))\n"
+            )
             node.chmod(0o700)
             for entry in agent.ENTRIES:
                 path = agent.BASE / "bin" / ("codex-" + entry)
@@ -104,7 +115,9 @@ class Routing(unittest.TestCase):
                     env={"HOME": tmp, "PATH": "/bin:/usr/bin"},
                     text=True,
                 )
-                self.assertEqual(json.loads(res), agent.PREFIX[entry] + ["resume", ID])
+                home, args = json.loads(res)
+                self.assertEqual(home, str((homes / entry).resolve()))
+                self.assertEqual(args, agent.PREFIX[entry] + ["resume", ID])
 
     def test_replay_and_permission_changes(self):
         for entry in agent.ENTRIES:
