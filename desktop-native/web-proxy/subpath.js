@@ -352,6 +352,10 @@
         /^(Dead|Process|Unidentified|Shift|Alt|Meta|Control|AltGraph)$/.test(e.key) ||
         !ime(t) || (document.activeElement && t !== document.activeElement) ||
         (e.ctrlKey && (e.altKey || e.metaKey)) || (e.metaKey && e.altKey)) return
+    // MyGo delivers F5 to the app but also permits browser reload. Keep
+    // propagation intact for the focused terminal or the retry action.
+    if (e.key === 'F5' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        (terminal(t) || window.almaWebRetryF5 === true)) return e.preventDefault()
     // Shift+paste can insert the canvas's previous selection. Only the
     // browser's trusted paste event carries the current system clipboard.
     if ((mac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'v' &&

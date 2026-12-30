@@ -22,16 +22,21 @@ var webDownloadURLHook func(url, filename string)
 // and remote views. A terminal that leaves the tree loses focus too.
 func (a *App) WebContent() *ui.Content {
 	const key = "almaHerdrTerminalFocused"
+	const retry = "almaWebRetryF5"
 	js.Global().Set(key, false)
+	js.Global().Set(retry, false)
 	route := newWebHerdrRoute()
 	return ui.View(func(c *ui.Context) {
-		was := a.webTerm
-		a.webTerm = false
+		was, wasRetry := a.webTerm, a.webRetryF5
+		a.webTerm, a.webRetryF5 = false, false
 		route.restore(a)
 		a.View(c)
 		route.remember(a)
 		if a.webTerm != was {
 			js.Global().Set(key, a.webTerm)
+		}
+		if a.webRetryF5 != wasRetry {
+			js.Global().Set(retry, a.webRetryF5)
 		}
 	})
 }

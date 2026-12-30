@@ -153,6 +153,23 @@ test('Terminal word and line chords, physical Mac Control and key repeat use the
   }
 })
 
+test('F5 stays with a terminal or a retryable turn and otherwise reloads normally',()=>{
+  const {window,press,received} = terminalPage('MacIntel')
+  function reloadBlocked(opts={}) {
+    let blocked = false
+    press({key:'F5',preventDefault(){blocked=true},stopImmediatePropagation(){assert.fail('MyGo lost F5')},...opts})
+    return blocked
+  }
+  assert.equal(reloadBlocked(),true)
+  for (const opts of [{shiftKey:true},{ctrlKey:true},{metaKey:true},{altKey:true},{isComposing:true}])
+    assert.equal(reloadBlocked(opts),false)
+  window.almaHerdrTerminalFocused = false
+  assert.equal(reloadBlocked(),false)
+  window.almaWebRetryF5 = true
+  assert.equal(reloadBlocked(),true)
+  assert.deepEqual(received,[])
+})
+
 test('Terminal copy is independent of interrupt and browser paste retains its default action',()=>{
   const {press,received} = terminalPage('MacIntel')
   press({key:'c',metaKey:true})

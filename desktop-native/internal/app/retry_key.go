@@ -107,7 +107,15 @@ func (a *App) retryTurn(threadID string, now time.Time) {
 // retryTurnShortcut takes the key only where there is a turn to run again,
 // so F5 is otherwise whatever has the focus's.
 func (a *App) retryTurnShortcut(c *ui.Context) {
-	if !a.pal.open && a.retryTurnKind(a.current) != retryTurnNone && a.palKey(c, "retryTurn") {
+	if a.pal.open || a.retryTurnKind(a.current) == retryTurnNone {
+		return
+	}
+	if webBuild {
+		if k, ok := a.retryTurnFnKey(); ok && k == ui.KeyF5 {
+			a.rcRoot().webRetryF5 = true
+		}
+	}
+	if a.palKey(c, "retryTurn") {
 		a.retryTurn(a.current, c.Now())
 	}
 }
