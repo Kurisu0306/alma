@@ -7,6 +7,7 @@ const {serveOutput} = require('./output-files.cjs')
 const outputLinks = require('./output-links.cjs')
 const {addLocalModels,options} = require('./local-models.cjs')
 const {codexReplies} = require('./codex-replies.cjs')
+const {codexSpeed} = require('./codex-speed.cjs')
 const {codexSessionModel} = require('./codex-models.cjs')
 const {quotaMode,quotaService} = require('./quota-refresh.cjs')
 const getQuota = quotaService()
@@ -124,6 +125,11 @@ const server = http.createServer((req,res) => {
     return
   }
   prepare(req)
+  if (req.method==='GET' && req.url.startsWith('/api/alma-web/codex-speed?')) {
+    const query=new URLSearchParams(req.url.slice(req.url.indexOf('?')+1))
+    codexSpeed(query).then(speed=>send(res,200,JSON.stringify(speed),{'Content-Type':'application/json','Cache-Control':'no-store'}))
+    return
+  }
   if (req.method==='GET' && req.url.startsWith('/api/alma-web/codex-replies?')) {
     const query=new URLSearchParams(req.url.slice(req.url.indexOf('?')+1))
     codexReplies(query).then(replies=>send(res,200,JSON.stringify(replies),{'Content-Type':'application/json','Cache-Control':'no-store'}))

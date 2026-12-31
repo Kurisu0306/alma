@@ -250,6 +250,8 @@ type hdcPaneSt struct {
 	codexAskID    string // latest async question in the current turn
 	codexReplies  map[string]hdcCodexReply
 
+	speedInHeader   bool
+	codexSpeed      string // last confirmed service tier for the selected Codex session
 	codexStatus     herdr.CodexStatus
 	codexStatusSeen int // send for which the native panel was seen
 

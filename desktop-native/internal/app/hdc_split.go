@@ -411,7 +411,9 @@ func (a *App) hdcSplitBody(c *ui.Context, p *theme.Palette, sp *hdcSplitPane, se
 	}()
 
 	chatCapable := sel.Pane.OpensAsChat() || restart.Running()
-	if hdcPaneEffectiveMode(sel, ps, chatCapable) == "chat" {
+	current := hdcPaneEffectiveMode(sel, ps, chatCapable)
+	a.hdcWatchCodexSpeed(ps, current)
+	if current == "chat" {
 		a.hdcChatView(c.Key("hdc-chat-"+sel.Pane.ID), p, st, ps, restart)
 	} else {
 		a.hdtScreen(c.Key("hdc-screen-"+sel.Pane.ID), p, a.hdtPaneOf(sel))

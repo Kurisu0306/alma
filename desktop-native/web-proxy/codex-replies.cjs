@@ -28,7 +28,7 @@ function collect(line, replies) {
   }
 }
 
-async function codexReplies(query, read=readTranscript,
+async function withRollout(query, inspect, read=readTranscript,
   root=path.join(require('node:os').homedir(),'.local/share/codex-private/shared/sessions')) {
   const pane=query.get('pane'), session=query.get('session')
   if (query.has('computer') || query.has('machine') || !/^hc:t[0-9a-z]+$/.test(pane) ||
@@ -42,16 +42,22 @@ async function codexReplies(query, read=readTranscript,
     try {
       const stat=await source.stat()
       if (!stat.isFile()) return {}
-      // Rollouts can be hundreds of MB. Bound both work and disclosure.
-      const buf=Buffer.alloc(Math.min(stat.size,8*1024*1024))
-      const {bytesRead}=await source.read(buf,0,buf.length,stat.size-buf.length)
-      const replies={}
-      for (const line of buf.toString('utf8',0,bytesRead).split('\n')) {
-        try {collect(line,replies)} catch { /* incomplete or malformed envelope */ }
-      }
-      return replies
+      return await inspect(source,stat)
     } finally { await source.close() }
   } catch { return {} }
 }
 
-module.exports={codexReplies}
+function codexReplies(query, read, root) {
+  return withRollout(query,async (source,stat)=>{
+    // Rollouts can be hundreds of MB. Bound both work and disclosure.
+    const buf=Buffer.alloc(Math.min(stat.size,8*1024*1024))
+    const {bytesRead}=await source.read(buf,0,buf.length,stat.size-buf.length)
+    const replies={}
+    for (const line of buf.toString('utf8',0,bytesRead).split('\n')) {
+      try {collect(line,replies)} catch { /* incomplete or malformed envelope */ }
+    }
+    return replies
+  },read,root)
+}
+
+module.exports={codexReplies,withRollout}

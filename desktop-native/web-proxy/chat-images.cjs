@@ -50,16 +50,16 @@ async function readPage(pane,before) {
   return (await readTranscript(pane,before))?.page?.items
 }
 
-function readTranscript(pane,before) {
-  const id = pane + '/' + (before || '')
-  if (!reading.has(id)) reading.set(id,loadPage(pane,before).finally(()=>reading.delete(id)))
+function readTranscript(pane,before,limit=100) {
+  const id = pane + '/' + (before || '') + '/' + limit
+  if (!reading.has(id)) reading.set(id,loadPage(pane,before,limit).finally(()=>reading.delete(id)))
   return reading.get(id)
 }
 
-async function loadPage(pane,before) {
+async function loadPage(pane,before,limit) {
   const url = new URL('http://127.0.0.1:23001/api/herdr/chat')
   url.searchParams.set('pane',pane)
-  url.searchParams.set('limit','100')
+  url.searchParams.set('limit',String(limit))
   if (before) url.searchParams.set('before',before)
   const response = await fetch(url,{redirect:'error',signal:AbortSignal.timeout(5000)})
   if (!response.ok) {

@@ -181,6 +181,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 		c.After(time.Until(ps.launchUntil) + time.Millisecond)
 	}
 	current := hdcPaneEffectiveMode(sel, ps, chatCapable)
+	a.hdcWatchCodexSpeed(ps, current)
 	if ps.shown == "" {
 		ps.shown = current
 	}
@@ -380,6 +381,11 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		if hdcBranch(c, p, info, home) { // hdc_sessioninfo.go: the branch, by the title
 			siblings++
 			fixedW += hdcBranchMinW
+		}
+		// Keep the model and effort readable when the composer is narrow.
+		ps.speedInHeader = current == "screen" || (head.LayoutBounds().W > 0 && head.LayoutBounds().W < 520)
+		if ps.speedInHeader {
+			addFixed(hdcSpeedChip(c, p, ps.codexSpeed), 0)
 		}
 		addFixed(a.hdcOngoingChip(c, p, sel, ps), 0) // hd_ongoing.go: the goal and loop
 		ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
